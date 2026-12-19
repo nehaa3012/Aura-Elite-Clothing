@@ -1,26 +1,26 @@
 # Aura Elite Clothing — Progress Tracker
 
-**Last verified:** 20 Dec 2026, commit `6796ef6`. **Now in:** Phase 1 (finishing). **Next:** Phase 2.
+**Last verified:** 20 Dec 2026, on Windows with Node 26. **Now in:** Phase 1 built, awaiting review. **Next:** Phase 2.
 
 How to use this file: tick a box only after the work has been run and checked, then update the summary table. The full scope and exit criteria for each phase are in [IMPLEMENTATION_ROADMAP.md](IMPLEMENTATION_ROADMAP.md).
 
 ## Summary
 
-| Phase | What it delivers                  | Roadmap estimate | Done    | Status           |
-| :---- | :-------------------------------- | :--------------- | :------ | :--------------- |
-| 0     | Documentation and architecture    | —                | 11 / 12 | Sign-off pending |
-| 1     | Project foundation and tooling    | 3–5 days         | 12 / 16 | **In progress**  |
-| 2     | Login, sessions, staff roles      | 4–6 days         | 0 / 9   | Not started      |
-| 3     | Products, variants, images, stock | 1.5–2 weeks      | 0 / 9   | Not started      |
-| 4     | Customer website                  | 1.5–2 weeks      | 0 / 9   | Not started      |
-| 5     | Cart, pricing, coupons, checkout  | 1.5–2 weeks      | 0 / 8   | Not started      |
-| 6     | Payments, invoices, orders        | 1.5–2 weeks      | 0 / 8   | Not started      |
-| 7     | Shipping                          | 1 week           | 0 / 7   | Not started      |
-| 8     | Returns, exchanges, refunds       | 1–1.5 weeks      | 0 / 7   | Not started      |
-| 9     | Analytics, CMS, marketing         | 1 week           | 0 / 7   | Not started      |
-| 10    | Testing, security, launch         | 1 week           | 0 / 8   | Not started      |
+| Phase | What it delivers                  | Roadmap estimate | Done    | Status                     |
+| :---- | :-------------------------------- | :--------------- | :------ | :------------------------- |
+| 0     | Documentation and architecture    | —                | 11 / 12 | Sign-off pending           |
+| 1     | Project foundation and tooling    | 3–5 days         | 16 / 16 | **Built, awaiting review** |
+| 2     | Login, sessions, staff roles      | 4–6 days         | 0 / 10  | Not started                |
+| 3     | Products, variants, images, stock | 1.5–2 weeks      | 0 / 9   | Not started                |
+| 4     | Customer website                  | 1.5–2 weeks      | 0 / 9   | Not started                |
+| 5     | Cart, pricing, coupons, checkout  | 1.5–2 weeks      | 0 / 9   | Not started                |
+| 6     | Payments, invoices, orders        | 1.5–2 weeks      | 0 / 10  | Not started                |
+| 7     | Shipping                          | 1 week           | 0 / 7   | Not started                |
+| 8     | Returns, exchanges, refunds       | 1–1.5 weeks      | 0 / 7   | Not started                |
+| 9     | Analytics, CMS, marketing         | 1 week           | 0 / 7   | Not started                |
+| 10    | Testing, security, launch         | 1 week           | 0 / 8   | Not started                |
 
-**Overall: about 5% of the build.** This weights each phase by the midpoint of its roadmap estimate (about 65 working days for a senior team, Phases 1–10) and counts Phase 1 as 75% done. No customer or admin feature exists yet.
+**Overall: about 6% of the build.** This weights each phase by the midpoint of its roadmap estimate (about 65 working days for a senior team, Phases 1–10). No customer or admin feature exists yet.
 
 Phase 11 (mobile apps, loyalty, AI features and so on) is post-launch and is not counted.
 
@@ -50,13 +50,13 @@ Phase 11 (mobile apps, loyalty, AI features and so on) is post-launch and is not
 - [x] `/health/live` and `/health/ready` (real Postgres and Redis: `200` when up, `503` when stopped)
 - [x] Prisma 7 base schema (2 tables)
 - [x] Husky and lint-staged
-- [x] GitHub Actions CI (passing on `main`)
-- [x] Lint, typecheck, build and 13 tests pass
+- [x] GitHub Actions CI
+- [x] Lint, typecheck, build and 18 tests pass
 - [x] Lint blocks frontends from importing the database package
-- [ ] **First database migration.** None exists, so the README's setup leaves no tables and seeding fails
-- [ ] **Apps read the root `.env`.** The API and seed script currently fail after following the README
-- [ ] **Docker services all start.** The `minio/minio` and `minio/mc` images can no longer be pulled
-- [ ] **Finish the compatibility check.** Argon2id and the OpenAPI generator are not installed or tested
+- [x] First database migration, with a schema drift check in CI
+- [x] All apps read the root `.env`, and `pnpm dev` starts all four
+- [x] Docker services start, with ports that can be changed in `.env`
+- [x] Argon2id and OpenAPI generation proven on this stack by tests
 
 ## Phase 2 — Login, sessions and roles
 
@@ -68,6 +68,7 @@ Phase 11 (mobile apps, loyalty, AI features and so on) is post-launch and is not
 - [ ] Roles, permissions and access checks
 - [ ] Audit log
 - [ ] Emails sent through the outbox and worker
+- [ ] Login, password reset and admin MFA screens
 - [ ] Integration tests on real Postgres and Redis, also in CI
 
 ## Phase 3 — Catalog and inventory
@@ -85,7 +86,7 @@ Phase 11 (mobile apps, loyalty, AI features and so on) is post-launch and is not
 ## Phase 4 — Customer website
 
 - [ ] Design system and shared components
-- [ ] Homepage
+- [ ] Homepage, with its CMS tables, read API and seeded content
 - [ ] Product listing with filters and sorting
 - [ ] Product page
 - [ ] Search and suggestions
@@ -103,6 +104,7 @@ Phase 11 (mobile apps, loyalty, AI features and so on) is post-launch and is not
 - [ ] Checkout quote
 - [ ] Order creation with stock reservation and idempotency
 - [ ] Automatic release of expired reservations
+- [ ] Cart and checkout screens
 - [ ] Last-unit test: 10 buyers, exactly 1 order
 
 ## Phase 6 — Payments and orders
@@ -114,6 +116,8 @@ Phase 11 (mobile apps, loyalty, AI features and so on) is post-launch and is not
 - [ ] Cash on delivery
 - [ ] Order, payment and fulfilment state machines
 - [ ] GST invoice PDFs and order emails
+- [ ] GST credit notes
+- [ ] Payment and order confirmation screens
 - [ ] Admin order management
 
 ## Phase 7 — Shipping
@@ -134,12 +138,12 @@ Phase 11 (mobile apps, loyalty, AI features and so on) is post-launch and is not
 - [ ] Reverse pickup
 - [ ] Quality check and restock
 - [ ] Exchange reservation and price difference
-- [ ] Refunds and GST credit notes
+- [ ] Refunds, each with a credit note
 
 ## Phase 9 — Analytics, CMS and marketing
 
 - [ ] Admin KPI dashboard and alerts
-- [ ] Homepage CMS and banner scheduling
+- [ ] Homepage CMS editor and banner scheduling
 - [ ] FAQ, policy pages and store settings
 - [ ] Review submission and moderation
 - [ ] Newsletter, cart reminders, back-in-stock alerts
@@ -169,18 +173,3 @@ Phase 11 (mobile apps, loyalty, AI features and so on) is post-launch and is not
 | BD-03 | Return window, non-returnable items, pickup fee               | Phase 8       |
 | BD-07 | Exchange price difference and store credit                    | Phase 8       |
 | BD-02 | Legal name, address, Grievance Officer                        | Phase 9       |
-
-## Document gaps to fix
-
-| Gap                                                                                             | Fix before |
-| :---------------------------------------------------------------------------------------------- | :--------- |
-| MFA recovery codes are required but have no table; MFA setup and recovery have no API endpoints | Phase 2    |
-| No endpoint is specified for issuing the CSRF token                                             | Phase 2    |
-| Architecture shows admin login at `/auth/login`; the API spec uses `/admin/auth/login`          | Phase 2    |
-| Login and account screens are not clearly assigned: Phase 2 lists backend work only             | Phase 2    |
-| Size guide unit allows `CM` or `INCH` but defaults to `IN`, which is invalid                    | Phase 3    |
-| Phase 4's homepage needs CMS data, but the CMS is in Phase 9                                    | Phase 4    |
-| Cart drawer and checkout pages are designed but not in any phase's scope                        | Phase 5    |
-| GST example uses 12%; apparel has been 5% up to ₹2,500 per piece and 18% above since Sept 2025  | Phase 5    |
-| Partial cancellation is in Phase 6, but the credit notes it can need are in Phase 8             | Phase 6    |
-| Invoices: the diagram allows many per order, the table allows one                               | Phase 6    |

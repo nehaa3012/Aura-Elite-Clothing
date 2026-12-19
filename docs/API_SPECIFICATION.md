@@ -50,24 +50,29 @@
 
 ### 4.1 Authentication & Profile
 
-| Method         | Path                          | Auth             | Idempotent | Summary                                                                    |
-| :------------- | :---------------------------- | :--------------- | :--------- | :------------------------------------------------------------------------- |
-| `POST`         | `/auth/register`              | Public           | No         | Register customer account (enumeration-safe response on duplicate)         |
-| `POST`         | `/auth/login`                 | Public           | No         | Customer login (Argon2id + sets `aec_cust_sid` cookie + merges guest cart) |
-| `POST`         | `/auth/logout`                | Customer         | Yes        | Revoke active customer session & clear cookie                              |
-| `POST`         | `/auth/refresh`               | Customer         | Yes        | Rotate active session token & extend sliding expiry                        |
-| `POST`         | `/auth/forgot-password`       | Public           | Yes        | Always returns `202` (prevents account enumeration); enqueues email        |
-| `POST`         | `/auth/reset-password`        | Public           | No         | Validate single-use token, update hash, revoke all sessions                |
-| `POST`         | `/auth/verify-email`          | Public           | Yes        | Consume verification token                                                 |
-| `POST`         | `/admin/auth/login`           | Public           | No         | Staff login (returns `MFA_REQUIRED` challenge if MFA enabled)              |
-| `POST`         | `/admin/auth/mfa/verify`      | Challenge        | No         | Verify TOTP code and issue `aec_admin_sid` cookie                          |
-| `POST`         | `/admin/auth/logout`          | Staff            | Yes        | Revoke staff session                                                       |
-| `GET`          | `/me`                         | Customer         | Yes        | Profile + address summary                                                  |
-| `PATCH`        | `/me`                         | Customer         | Yes        | Update profile details & marketing opt-in                                  |
-| `GET/POST`     | `/me/addresses`               | Customer         | Yes/No     | List / create saved addresses                                              |
-| `PATCH/DELETE` | `/me/addresses/:id`           | Customer (Owner) | Yes        | Update / delete saved address                                              |
-| `POST`         | `/me/privacy/consent`         | GuestOrCust      | No         | Record DPDP consent choice                                                 |
-| `POST`         | `/me/privacy/erasure-request` | Customer         | Yes        | Request DPDP data export/deletion                                          |
+| Method         | Path                             | Auth               | Idempotent | Summary                                                                                                                                                 |
+| :------------- | :------------------------------- | :----------------- | :--------- | :------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `POST`         | `/auth/register`                 | Public             | No         | Register customer account (enumeration-safe response on duplicate)                                                                                      |
+| `POST`         | `/auth/login`                    | Public             | No         | Customer login (Argon2id + sets `aec_cust_sid` cookie + merges guest cart)                                                                              |
+| `POST`         | `/auth/logout`                   | Customer           | Yes        | Revoke active customer session & clear cookie                                                                                                           |
+| `POST`         | `/auth/refresh`                  | Customer           | Yes        | Rotate active session token & extend sliding expiry                                                                                                     |
+| `POST`         | `/auth/forgot-password`          | Public             | Yes        | Always returns `202` (prevents account enumeration); enqueues email                                                                                     |
+| `POST`         | `/auth/reset-password`           | Public             | No         | Validate single-use token, update hash, revoke all sessions                                                                                             |
+| `POST`         | `/auth/verify-email`             | Public             | Yes        | Consume verification token                                                                                                                              |
+| `GET`          | `/auth/csrf`                     | Public             | Yes        | Issue the `X-CSRF-Token` value: bound to the customer session, or to a signed pre-login cookie. Reissued after login                                    |
+| `POST`         | `/admin/auth/login`              | Public             | No         | Staff login (returns `MFA_REQUIRED` challenge if MFA enabled; privileged staff without MFA get `details.enrolmentRequired` and can only call MFA setup) |
+| `GET`          | `/admin/auth/csrf`               | Public             | Yes        | Same as `/auth/csrf`, for the admin session                                                                                                             |
+| `POST`         | `/admin/auth/mfa/verify`         | Challenge          | No         | Verify TOTP code or single-use recovery code and issue `aec_admin_sid` cookie                                                                           |
+| `POST`         | `/admin/auth/mfa/setup`          | Staff or Challenge | No         | Start MFA enrolment; returns the TOTP secret and `otpauth://` URI. Replacing an existing factor needs step-up MFA                                       |
+| `POST`         | `/admin/auth/mfa/setup/confirm`  | Staff or Challenge | No         | Confirm the first TOTP code, enable MFA, return recovery codes once                                                                                     |
+| `POST`         | `/admin/auth/mfa/recovery-codes` | Staff (step-up)    | No         | Replace all recovery codes; returns the new set once                                                                                                    |
+| `POST`         | `/admin/auth/logout`             | Staff              | Yes        | Revoke staff session                                                                                                                                    |
+| `GET`          | `/me`                            | Customer           | Yes        | Profile + address summary                                                                                                                               |
+| `PATCH`        | `/me`                            | Customer           | Yes        | Update profile details & marketing opt-in                                                                                                               |
+| `GET/POST`     | `/me/addresses`                  | Customer           | Yes/No     | List / create saved addresses                                                                                                                           |
+| `PATCH/DELETE` | `/me/addresses/:id`              | Customer (Owner)   | Yes        | Update / delete saved address                                                                                                                           |
+| `POST`         | `/me/privacy/consent`            | GuestOrCust        | No         | Record DPDP consent choice                                                                                                                              |
+| `POST`         | `/me/privacy/erasure-request`    | Customer           | Yes        | Request DPDP data export/deletion                                                                                                                       |
 
 ### 4.2 Public Catalog, Search & CMS
 

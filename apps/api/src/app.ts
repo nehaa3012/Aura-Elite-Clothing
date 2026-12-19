@@ -57,7 +57,7 @@ export function createApp({ env, logger, healthChecks }: CreateAppOptions): Expr
   app.use(express.json({ limit: "100kb" }));
 
   const v1Router = express.Router();
-  v1Router.use("/health", createHealthRouter(healthChecks));
+  v1Router.use("/health", createHealthRouter(healthChecks, logger));
 
   app.use("/api/v1", v1Router);
 

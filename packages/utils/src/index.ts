@@ -1,11 +1,10 @@
-import { randomBytes } from "node:crypto";
-
 /**
  * Generates an RFC 9562 UUIDv7 (time-ordered, globally unique).
  * Avoids B-tree index fragmentation on PostgreSQL primary keys while keeping IDs non-enumerable.
  */
 export function generateUuidV7(): string {
-  const bytes = randomBytes(16);
+  // Web Crypto is global in Node and browsers, so this stays free of Node-only imports.
+  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16));
   const timestamp = BigInt(Date.now());
 
   // 48-bit big-endian Unix timestamp in milliseconds
@@ -21,7 +20,7 @@ export function generateUuidV7(): string {
   // Variant RFC 4122/9562 (10xxxxxx)
   bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80;
 
-  const hex = bytes.toString("hex");
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
 }
 

@@ -18,6 +18,23 @@ jobs:
     env:
       DATABASE_URL: postgresql://aura:aura_ci@localhost:5432/aura_elite?schema=public
       REDIS_URL: redis://localhost:6379
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: aura
+          POSTGRES_PASSWORD: aura_ci
+          POSTGRES_DB: aura_elite
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U aura -d aura_elite"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 10
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -34,6 +51,16 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Check formatting
+        run: pnpm format:check
+
+      - name: Apply migrations, check for schema drift & seed
+        run: |
+          pnpm db:generate
+          pnpm db:migrate:deploy
+          pnpm --filter @aura/db db:check-drift
+          pnpm db:seed
+
       - name: Lint
         run: pnpm lint
 
@@ -47,4 +74,4 @@ jobs:
         run: pnpm build
 
       - name: Audit high-severity vulnerabilities
-        run: pnpm audit --audit-level=high || true
+        run: pnpm audit --audit-level=high

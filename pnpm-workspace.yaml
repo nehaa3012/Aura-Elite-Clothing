@@ -7,3 +7,8 @@ allowBuilds:
   esbuild: true
   msgpackr-extract: true
   prisma: true
+
+overrides:
+  # @prisma/config pins effect 3.20.0, which has a high-severity ReDoS (GHSA-7589-6fvf-x4pw).
+  # Remove once Prisma ships effect >=3.22.1.
+  "@prisma/config>effect": "^3.22.1"

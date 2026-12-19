@@ -52,7 +52,7 @@ describe("API foundation", () => {
       logger: silentLogger,
       healthChecks: {
         pingDatabase: async () => {
-          throw new Error("DB down");
+          throw new Error("connect failed at db.internal:5432");
         },
         pingRedis: async () => {},
       },
@@ -62,6 +62,7 @@ describe("API foundation", () => {
     expect(res.status).toBe(503);
     expect(res.body.status).toBe("degraded");
     expect(res.body.checks.database.status).toBe("error");
+    expect(res.text).not.toContain("db.internal");
     expect(res.body.checks.redis.status).toBe("ok");
   });
 

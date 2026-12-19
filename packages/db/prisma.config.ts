@@ -1,5 +1,7 @@
-import "dotenv/config";
+import { config as loadDotenv } from "dotenv";
 import { defineConfig } from "prisma/config";
+
+loadDotenv({ path: new URL("../../.env", import.meta.url) });
 
 export default defineConfig({
   schema: "prisma/schema.prisma",

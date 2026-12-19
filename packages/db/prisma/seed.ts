@@ -1,5 +1,7 @@
-import "dotenv/config";
+import { config as loadDotenv } from "dotenv";
 import { createPrismaClient } from "../src/index.js";
+
+loadDotenv({ path: new URL("../../../.env", import.meta.url) });
 
 async function main(): Promise<void> {
   const connectionString = process.env["DATABASE_URL"];

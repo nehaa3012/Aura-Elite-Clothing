@@ -1,10 +1,13 @@
-import "dotenv/config";
+import { config as loadDotenv } from "dotenv";
 import { Worker } from "bullmq";
 import { loadWorkerEnv } from "@aura/config";
 import { createPrismaClient, pingDatabase } from "@aura/db";
 import { createLogger } from "@aura/logger";
 import { QUEUE_NAMES, createWorkerRedisConnection } from "@aura/queue";
 import { startOutboxRelay } from "./outbox/relay.js";
+
+// Local development keeps a single .env at the repository root; real env vars take precedence.
+loadDotenv({ path: new URL("../../../.env", import.meta.url) });
 
 const env = loadWorkerEnv();
 const logger = createLogger({

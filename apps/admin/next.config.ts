@@ -1,8 +1,10 @@
+import { readRootPublicEnv } from "@aura/config/public-env";
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   transpilePackages: ["@aura/ui", "@aura/api-client", "@aura/contracts", "@aura/utils"],
   poweredByHeader: false,
+  env: readRootPublicEnv(),
   async headers() {
     return [
       {

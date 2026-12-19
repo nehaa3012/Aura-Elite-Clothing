@@ -1,9 +1,12 @@
-import "dotenv/config";
+import { config as loadDotenv } from "dotenv";
 import { loadApiEnv } from "@aura/config";
 import { createPrismaClient, pingDatabase } from "@aura/db";
 import { createLogger } from "@aura/logger";
 import { createRedisClient } from "@aura/queue";
 import { createApp } from "./app.js";
+
+// Local development keeps a single .env at the repository root; real env vars take precedence.
+loadDotenv({ path: new URL("../../../.env", import.meta.url) });
 
 const env = loadApiEnv();
 const logger = createLogger({
@@ -31,7 +34,11 @@ const app = createApp({
   },
 });
 
-const server = app.listen(env.API_PORT, () => {
+const server = app.listen(env.API_PORT, (err) => {
+  if (err) {
+    logger.fatal({ err, port: env.API_PORT }, "API server failed to start");
+    process.exit(1);
+  }
   logger.info({ port: env.API_PORT }, "Aura Elite API server listening");
 });
 

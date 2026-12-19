@@ -18,6 +18,7 @@ Start with `AGENTS.md` and `docs/`:
 - [PRD](docs/PRD.md) · [Technical PRD](docs/TECHNICAL_PRD.md) · [Architecture](docs/ARCHITECTURE.md)
 - [Database Design](docs/DATABASE_DESIGN.md) · [API Spec](docs/API_SPECIFICATION.md) · [Security](docs/SECURITY.md)
 - [UI/UX Guidelines](docs/UI_UX_GUIDELINES.md) · [Roadmap](docs/IMPLEMENTATION_ROADMAP.md) · [Testing Strategy](docs/TESTING_STRATEGY.md)
+- [**Progress tracker**](docs/PROGRESS.md)
 - [ADRs](docs/adr/README.md)
 
 ## Quick Start (Local Development)
@@ -25,16 +26,19 @@ Start with `AGENTS.md` and `docs/`:
 ```bash
 cp .env.example .env
 pnpm install
-pnpm infra:up        # Postgres :5432, Redis :6379, MinIO :9000/9001, Mailpit :1025/8025
+pnpm infra:up           # Postgres :5432, Redis :6379, MinIO :9000/9001, Mailpit :1025/8025
 pnpm db:generate
-pnpm db:migrate
+pnpm db:migrate:deploy  # apply existing migrations
 pnpm db:seed
 pnpm dev
 ```
 
+All apps read this one `.env` at the repository root. If a Docker port is already in use, change it at the top of `.env` and in the matching URL. After editing `schema.prisma`, create a migration with `pnpm db:migrate`.
+
 ## Verification Commands
 
 ```bash
+pnpm format:check
 pnpm lint
 pnpm typecheck
 pnpm test

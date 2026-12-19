@@ -43,7 +43,6 @@ export type HealthLiveResponse = z.infer<typeof healthLiveResponseSchema>;
 export const dependencyCheckSchema = z.strictObject({
   status: z.enum(["ok", "error"]),
   latencyMs: z.number().int().nonnegative(),
-  error: z.string().optional(),
 });
 
 export const healthReadyResponseSchema = z.strictObject({

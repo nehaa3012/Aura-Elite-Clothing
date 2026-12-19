@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@aura/api-client": "workspace:*",
+    "@aura/config": "workspace:*",
     "@aura/contracts": "workspace:*",
     "@aura/ui": "workspace:*",
     "@aura/utils": "workspace:*",

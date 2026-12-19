@@ -20,6 +20,7 @@
     "infra:down": "docker compose down",
     "db:generate": "pnpm --filter @aura/db db:generate",
     "db:migrate": "pnpm --filter @aura/db db:migrate",
+    "db:migrate:deploy": "pnpm --filter @aura/db db:migrate:deploy",
     "db:seed": "pnpm --filter @aura/db db:seed",
     "db:studio": "pnpm --filter @aura/db db:studio",
     "clean": "turbo run clean && rm -rf node_modules",
@@ -33,6 +34,6 @@
     "prettier": "^3.5.3",
     "turbo": "^2.5.4",
     "typescript": "^5.8.3",
-    "vitest": "^3.2.4"
+    "vitest": "^4.1.12"
   }
 }

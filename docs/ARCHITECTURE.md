@@ -97,20 +97,20 @@ sequenceDiagram
     participant D as PostgreSQL (users / sessions)
     participant R as Redis (Rate Limit)
 
-    C->>A: POST /api/v1/auth/login (email, password, CSRF hdr)
+    C->>A: POST /api/v1/auth/login or /api/v1/admin/auth/login (email, password, CSRF hdr)
     A->>R: Check IP + email rate limit
     R-->>A: Allowed
     A->>D: Find user by normalized email
     D-->>A: User + passwordHash + roles
     A->>A: Verify password (Argon2id, constant-time dummy if missing)
-    alt Admin role with MFA enabled
+    alt Staff login with MFA enabled
         A-->>C: 200 MFA_REQUIRED (short-lived challenge token)
-        C->>A: POST /api/v1/auth/mfa/verify (challenge, TOTP code)
-        A->>A: Verify TOTP + replay guard
+        C->>A: POST /api/v1/admin/auth/mfa/verify (challenge, TOTP or recovery code)
+        A->>A: Verify TOTP + replay guard, or consume recovery code
     end
     A->>A: Generate random token (256-bit) + SHA-256 hash
     A->>D: INSERT session (tokenHash, userId, scope, expiresAt, meta)
-    A-->>C: Set-Cookie (HttpOnly, Secure, SameSite=Lax) + User DTO
+    A-->>C: Set-Cookie (HttpOnly, Secure, SameSite=Lax customer / Strict admin) + User DTO
     Note over C,A: Subsequent authenticated request
     C->>A: GET /api/v1/orders (Cookie)
     A->>D: Lookup session by SHA-256(cookie), check revokedAt & expiresAt

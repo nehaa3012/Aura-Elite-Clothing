@@ -25,7 +25,7 @@ flowchart LR
 
 ## Phase Breakdown & Measurable Acceptance Criteria
 
-### Phase 0 — Architecture & Documentation _(Current Phase)_
+### Phase 0 — Architecture & Documentation
 
 - **Deliverables:** `PRD.md`, `TECHNICAL_PRD.md`, `ARCHITECTURE.md`, `DATABASE_DESIGN.md`, `API_SPECIFICATION.md`, `SECURITY.md`, `UI_UX_GUIDELINES.md`, `IMPLEMENTATION_ROADMAP.md`, `TESTING_STRATEGY.md`, `AGENTS.md`, `docs/adr/README.md`.
 - **Exit Criteria:** All 12 Mermaid diagrams valid; missing Indian e-commerce requirements & unresolved business decisions documented; stakeholder sign-off on open ADRs before Phase 1 begins.
@@ -38,7 +38,7 @@ flowchart LR
 
 ### Phase 2 — Authentication, Sessions & RBAC _(~4–6 days)_
 
-- **Scope:** Customer register/login/logout/refresh/verify/reset, opaque hashed sessions (`aec_cust_sid` & `aec_admin_sid`), CSRF protection, rate limiting, Admin login + TOTP MFA + recovery codes, Roles & Permissions seed, granular auth middleware, audit log helper, Mailpit/Resend email processor via Transactional Outbox.
+- **Scope:** Customer register/login/logout/refresh/verify/reset, opaque hashed sessions (`aec_cust_sid` & `aec_admin_sid`), CSRF protection, rate limiting, Admin login + TOTP MFA + recovery codes, Roles & Permissions seed, granular auth middleware, audit log helper, Mailpit/Resend email processor via Transactional Outbox; storefront auth screens (register, login, verify, forgot/reset) and admin login + MFA enrolment/recovery screens.
 - **Exit Criteria:** Customers cannot access `/admin/*` or other customers' resources; MFA enforced on privileged staff login; password reset revokes all active sessions; account enumeration prevented on register/forgot-password; Supertest integration suite passes against real Postgres + Redis.
 
 ### Phase 3 — Catalog, Variants, Media & Inventory _(~1.5–2 weeks)_
@@ -48,17 +48,17 @@ flowchart LR
 
 ### Phase 4 — Customer Storefront Experience _(~1.5–2 weeks)_
 
-- **Scope:** `packages/ui` design tokens (`Cormorant Garamond` + `Manrope`, Obsidian/Ivory/Muted Gold); Homepage consuming typed CMS; PLP with URL-synced filters/sort/pagination/swatches/quick-add; PDP with gallery zoom, variant selector, size guide modal, care/fabric/Legal Metrology info, PIN stub check, reviews display; Search (`pg_trgm` + FTS) & suggest; Wishlist; Account shell; SEO (`sitemap.ts`, `robots.ts`, JSON-LD Product/Offer/Breadcrumb/Organization); Tag-based cache revalidation webhook.
+- **Scope:** `packages/ui` design tokens (`Cormorant Garamond` + `Manrope`, Obsidian/Ivory/Muted Gold); Homepage consuming typed CMS (this phase adds the `homepage_sections`, `banners` and `content_pages` tables, their read API and seeded content; the admin editor follows in Phase 9); PLP with URL-synced filters/sort/pagination/swatches/quick-add; PDP with gallery zoom, variant selector, size guide modal, care/fabric/Legal Metrology info, PIN stub check, reviews display; Search (`pg_trgm` + FTS) & suggest; Wishlist; Account shell; SEO (`sitemap.ts`, `robots.ts`, JSON-LD Product/Offer/Breadcrumb/Organization); Tag-based cache revalidation webhook.
 - **Exit Criteria:** Zero hardcoded categories; mobile & desktop Lighthouse/CWV targets tested (`LCP ≤ 2.5s`, `CLS ≤ 0.1`); keyboard navigation & WCAG 2.2 AA contrast pass; draft products invisible on public storefront.
 
 ### Phase 5 — Cart, Pricing Engine, Coupons & Checkout _(~1.5–2 weeks)_
 
-- **Scope:** Pure `packages/domain` pricing engine (integer paise, largest-remainder discount allocation, configurable GST slabs for CGST/SGST vs IGST, shipping/COD rules); Guest & authenticated carts + login merge; Coupon engine with atomic redemption limits; Customer addresses + PIN validation; `POST /checkout/quote` (`quoteHash`) & `POST /checkout/orders` with `Idempotency-Key`, ordered SKU locking, `inventory_reservations`, and outbox events; Expiry worker releasing abandoned reservations.
+- **Scope:** Pure `packages/domain` pricing engine (integer paise, largest-remainder discount allocation, configurable GST slabs for CGST/SGST vs IGST, shipping/COD rules); Guest & authenticated carts + login merge; Coupon engine with atomic redemption limits; Customer addresses + PIN validation; `POST /checkout/quote` (`quoteHash`) & `POST /checkout/orders` with `Idempotency-Key`, ordered SKU locking, `inventory_reservations`, and outbox events; Expiry worker releasing abandoned reservations; storefront cart drawer/page and checkout screens up to order creation (the payment step follows in Phase 6).
 - **Exit Criteria:** Concurrency test (10 parallel checkouts for 1 unit in stock) yields exactly **1 order** and **9 `409 INSUFFICIENT_STOCK`**; client price tampering fails; retried idempotency key returns identical order without duplicates; expired reservations auto-release.
 
 ### Phase 6 — Payments, Webhooks, Invoices & Orders _(~1.5–2 weeks)_
 
-- **Scope:** `PaymentProvider` interface + `RazorpayAdapter` + guarded `MockPaymentAdapter`; Online payment initiate/verify/retry (`PaymentAttempt`); Raw-body HMAC webhook endpoint with `webhook_events` deduplication; Late-payment-after-expiry reconciliation worker; COD checkout & risk checks + remittance flag; Order state machines (`ORDER`, `PAYMENT`, `FULFILLMENT`); Sequential FY GST Invoice PDF generator; Order notifications via outbox; Admin Order Management & timeline UI.
+- **Scope:** `PaymentProvider` interface + `RazorpayAdapter` + guarded `MockPaymentAdapter`; Online payment initiate/verify/retry (`PaymentAttempt`); Raw-body HMAC webhook endpoint with `webhook_events` deduplication; Late-payment-after-expiry reconciliation worker; COD checkout & risk checks + remittance flag; Order state machines (`ORDER`, `PAYMENT`, `FULFILLMENT`); Sequential FY GST Invoice PDF generator + immutable Credit Notes (needed for partial cancellation after invoicing); storefront payment, retry and order confirmation screens; Order notifications via outbox; Admin Order Management & timeline UI.
 - **Exit Criteria:** Duplicate webhooks produce zero duplicate state/ledger entries; failed payment retry succeeds cleanly on same order; frontend fake success callback rejected without server/provider confirmation; partial cancellation prorates discount & GST accurately; `MockPaymentAdapter` blocked when `NODE_ENV=production`.
 
 ### Phase 7 — Shipping & Fulfillment _(~1 week)_
@@ -68,12 +68,12 @@ flowchart LR
 
 ### Phase 8 — Returns, Exchanges & Refunds _(~1–1.5 weeks)_
 
-- **Scope:** Customer self-service return/exchange submission with private bucket photo evidence; Window & eligible-qty enforcement; Admin review/approve/reject UI; Reverse pickup scheduling; Warehouse QC (`SELLABLE` → restock, `DAMAGED` → damaged bucket, `FAIL` → reject); Exchange replacement SKU reservation & price-delta modeling; Partial/full refund approval (step-up MFA) + Razorpay refund API + immutable GST Credit Note generation.
+- **Scope:** Customer self-service return/exchange submission with private bucket photo evidence; Window & eligible-qty enforcement; Admin review/approve/reject UI; Reverse pickup scheduling; Warehouse QC (`SELLABLE` → restock, `DAMAGED` → damaged bucket, `FAIL` → reject); Exchange replacement SKU reservation & price-delta modeling; Partial/full refund approval (step-up MFA) + Razorpay refund API + Credit Note per refund (reusing the Phase 6 generator).
 - **Exit Criteria:** Cannot return/exchange more units than delivered; repeated partial refunds sum strictly to ≤ captured amount; restock/damage writes exact `inventory_movements`; Credit Note created immutably per finalized refund.
 
 ### Phase 9 — Analytics, CMS, SEO & Marketing _(~1 week)_
 
-- **Scope:** Admin KPI dashboard & operational alerts (revenue, GMV, gross profit when cost present, AOV, RTO, inventory turnover, top products/categories/collections); Typed Homepage CMS & Banner scheduler; FAQ/Policy pages & Store Settings UI; Review submission & moderation; Newsletter + Abandoned cart reminder worker + Back-in-stock waitlist; Consent-aware GA4 & Meta Pixel/CAPI with `event_id` deduplication; DPDP erasure request tool.
+- **Scope:** Admin KPI dashboard & operational alerts (revenue, GMV, gross profit when cost present, AOV, RTO, inventory turnover, top products/categories/collections); Admin editor for the Phase 4 homepage CMS & Banner scheduler; FAQ/Policy pages & Store Settings UI; Review submission & moderation; Newsletter + Abandoned cart reminder worker + Back-in-stock waitlist; Consent-aware GA4 & Meta Pixel/CAPI with `event_id` deduplication; DPDP erasure request tool.
 - **Exit Criteria:** Zero PII sent to GA4/Meta; purchase events fire once post-confirmation; consent revocation stops tracking scripts; homepage changes reflect immediately via `revalidateTag`.
 
 ### Phase 10 — Production Readiness & Launch _(~1 week)_

@@ -1,5 +1,6 @@
 import { Router, type Request, type Response } from "express";
 import type { HealthLiveResponse, HealthReadyResponse } from "@aura/contracts";
+import type { Logger } from "@aura/logger";
 
 export interface HealthCheckDeps {
   pingDatabase: () => Promise<void>;
@@ -7,22 +8,22 @@ export interface HealthCheckDeps {
 }
 
 async function runCheck(
+  dependency: string,
+  logger: Logger,
   fn: () => Promise<void>,
-): Promise<{ status: "ok" | "error"; latencyMs: number; error?: string }> {
+): Promise<{ status: "ok" | "error"; latencyMs: number }> {
   const start = performance.now();
   try {
     await fn();
     return { status: "ok", latencyMs: Math.round(performance.now() - start) };
   } catch (err) {
-    return {
-      status: "error",
-      latencyMs: Math.round(performance.now() - start),
-      error: err instanceof Error ? err.message : "Health check failed",
-    };
+    // The endpoint is public: log the cause, never return it.
+    logger.error({ err, dependency }, "Readiness check failed");
+    return { status: "error", latencyMs: Math.round(performance.now() - start) };
   }
 }
 
-export function createHealthRouter(deps: HealthCheckDeps): Router {
+export function createHealthRouter(deps: HealthCheckDeps, logger: Logger): Router {
   const router = Router();
 
   router.get("/live", (_req: Request, res: Response<HealthLiveResponse>) => {
@@ -37,8 +38,8 @@ export function createHealthRouter(deps: HealthCheckDeps): Router {
   router.get("/ready", async (_req: Request, res: Response<HealthReadyResponse>) => {
     res.setHeader("Cache-Control", "no-store");
     const [database, redis] = await Promise.all([
-      runCheck(deps.pingDatabase),
-      runCheck(deps.pingRedis),
+      runCheck("database", logger, deps.pingDatabase),
+      runCheck("redis", logger, deps.pingRedis),
     ]);
 
     const ready = database.status === "ok" && redis.status === "ok";

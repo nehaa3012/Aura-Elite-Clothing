@@ -7,6 +7,82 @@ const logLevelSchema = z
   .enum(["trace", "debug", "info", "warn", "error", "fatal", "silent"])
   .default("info");
 
+type EnvValues = Record<string, unknown>;
+
+// Matches the sample values shipped in .env.example and docker-compose.yml.
+const SAMPLE_VALUE_PATTERN = /local[-_]dev|change-me/i;
+const SECRET_KEYS = [
+  "DATABASE_URL",
+  "AUTH_SECRET",
+  "SESSION_SECRET",
+  "MFA_ENCRYPTION_KEY",
+  "REVALIDATION_SECRET",
+];
+
+function requireValues(
+  env: EnvValues,
+  keys: readonly string[],
+  reason: string,
+  ctx: z.RefinementCtx,
+): void {
+  for (const key of keys) {
+    const value = env[key];
+    if (typeof value !== "string" || value.trim() === "") {
+      ctx.addIssue({ code: "custom", path: [key], message: `${key} is required when ${reason}.` });
+    }
+  }
+}
+
+function checkDeploymentSafety(env: EnvValues, ctx: z.RefinementCtx): void {
+  if (env["NODE_ENV"] === "production") {
+    for (const [key, label] of [
+      ["PAYMENT_PROVIDER", "payment"],
+      ["SHIPPING_PROVIDER", "shipping"],
+    ] as const) {
+      if (env[key] === "mock") {
+        ctx.addIssue({
+          code: "custom",
+          path: [key],
+          message: `Mock ${label} adapter is forbidden when NODE_ENV=production.`,
+        });
+      }
+    }
+  }
+
+  if (env["NODE_ENV"] === "production" || env["NODE_ENV"] === "staging") {
+    for (const key of SECRET_KEYS) {
+      const value = env[key];
+      if (typeof value === "string" && SAMPLE_VALUE_PATTERN.test(value)) {
+        ctx.addIssue({
+          code: "custom",
+          path: [key],
+          message: `${key} still uses the sample value from .env.example.`,
+        });
+      }
+    }
+  }
+
+  if (env["PAYMENT_PROVIDER"] === "razorpay") {
+    requireValues(
+      env,
+      ["RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET"],
+      "PAYMENT_PROVIDER=razorpay",
+      ctx,
+    );
+  }
+  if (env["SHIPPING_PROVIDER"] === "shiprocket") {
+    requireValues(
+      env,
+      ["SHIPROCKET_EMAIL", "SHIPROCKET_PASSWORD"],
+      "SHIPPING_PROVIDER=shiprocket",
+      ctx,
+    );
+  }
+  if (env["EMAIL_PROVIDER"] === "resend") {
+    requireValues(env, ["RESEND_API_KEY"], "EMAIL_PROVIDER=resend", ctx);
+  }
+}
+
 export const apiEnvSchema = z
   .object({
     NODE_ENV: nodeEnvSchema,
@@ -22,26 +98,24 @@ export const apiEnvSchema = z
     MFA_ENCRYPTION_KEY: z.string().min(32),
     REVALIDATION_SECRET: z.string().min(32),
     PAYMENT_PROVIDER: z.enum(["razorpay", "mock"]).default("mock"),
+    RAZORPAY_KEY_ID: z.string().optional(),
+    RAZORPAY_KEY_SECRET: z.string().optional(),
+    RAZORPAY_WEBHOOK_SECRET: z.string().optional(),
     SHIPPING_PROVIDER: z.enum(["shiprocket", "manual", "mock"]).default("mock"),
+    SHIPROCKET_EMAIL: z.string().optional(),
+    SHIPROCKET_PASSWORD: z.string().optional(),
+    SHIPROCKET_WEBHOOK_TOKEN: z.string().optional(),
     EMAIL_PROVIDER: z.enum(["resend", "smtp"]).default("smtp"),
+    RESEND_API_KEY: z.string().optional(),
     SENTRY_DSN: z.string().optional(),
   })
   .superRefine((env, ctx) => {
-    if (env.NODE_ENV === "production") {
-      if (env.PAYMENT_PROVIDER === "mock") {
-        ctx.addIssue({
-          code: "custom",
-          path: ["PAYMENT_PROVIDER"],
-          message: "Mock payment adapter is forbidden when NODE_ENV=production.",
-        });
-      }
-      if (env.SHIPPING_PROVIDER === "mock") {
-        ctx.addIssue({
-          code: "custom",
-          path: ["SHIPPING_PROVIDER"],
-          message: "Mock shipping adapter is forbidden when NODE_ENV=production.",
-        });
-      }
+    checkDeploymentSafety(env, ctx);
+    if (env.PAYMENT_PROVIDER === "razorpay") {
+      requireValues(env, ["RAZORPAY_WEBHOOK_SECRET"], "PAYMENT_PROVIDER=razorpay", ctx);
+    }
+    if (env.SHIPPING_PROVIDER === "shiprocket") {
+      requireValues(env, ["SHIPROCKET_WEBHOOK_TOKEN"], "SHIPPING_PROVIDER=shiprocket", ctx);
     }
   });
 
@@ -54,29 +128,17 @@ export const workerEnvSchema = z
     DATABASE_URL: z.string().min(1),
     REDIS_URL: z.string().min(1),
     PAYMENT_PROVIDER: z.enum(["razorpay", "mock"]).default("mock"),
+    RAZORPAY_KEY_ID: z.string().optional(),
+    RAZORPAY_KEY_SECRET: z.string().optional(),
     SHIPPING_PROVIDER: z.enum(["shiprocket", "manual", "mock"]).default("mock"),
+    SHIPROCKET_EMAIL: z.string().optional(),
+    SHIPROCKET_PASSWORD: z.string().optional(),
     EMAIL_PROVIDER: z.enum(["resend", "smtp"]).default("smtp"),
+    RESEND_API_KEY: z.string().optional(),
     OUTBOX_POLL_INTERVAL_MS: z.coerce.number().int().min(250).max(30000).default(1000),
     SENTRY_DSN: z.string().optional(),
   })
-  .superRefine((env, ctx) => {
-    if (env.NODE_ENV === "production") {
-      if (env.PAYMENT_PROVIDER === "mock") {
-        ctx.addIssue({
-          code: "custom",
-          path: ["PAYMENT_PROVIDER"],
-          message: "Mock payment adapter is forbidden when NODE_ENV=production.",
-        });
-      }
-      if (env.SHIPPING_PROVIDER === "mock") {
-        ctx.addIssue({
-          code: "custom",
-          path: ["SHIPPING_PROVIDER"],
-          message: "Mock shipping adapter is forbidden when NODE_ENV=production.",
-        });
-      }
-    }
-  });
+  .superRefine(checkDeploymentSafety);
 
 export type WorkerEnv = z.infer<typeof workerEnvSchema>;
 
