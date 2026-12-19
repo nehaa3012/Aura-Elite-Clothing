@@ -1,0 +1,17 @@
+{
+  "name": "@aura/typescript-config",
+  "version": "0.1.0",
+  "private": true,
+  "exports": {
+    "./base.json": "./base.json",
+    "./node.json": "./node.json",
+    "./library.json": "./library.json",
+    "./nextjs.json": "./nextjs.json"
+  },
+  "files": [
+    "base.json",
+    "node.json",
+    "library.json",
+    "nextjs.json"
+  ]
+}

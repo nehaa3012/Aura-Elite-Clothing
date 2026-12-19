@@ -1,0 +1,57 @@
+import type { NextFunction, Request, Response } from "express";
+import type { Logger } from "@aura/logger";
+import { ZodError, z } from "zod";
+import { AppError } from "../errors/app-error.js";
+import { getRequestId } from "./request-id.js";
+
+export function notFoundHandler(_req: Request, _res: Response, next: NextFunction): void {
+  next(
+    new AppError({
+      statusCode: 404,
+      code: "NOT_FOUND",
+      message: "The requested resource was not found.",
+    }),
+  );
+}
+
+export function createErrorHandler(logger: Logger) {
+  return (err: unknown, req: Request, res: Response, _next: NextFunction): void => {
+    const requestId = getRequestId(res);
+
+    if (err instanceof AppError) {
+      if (!err.isOperational) {
+        logger.error({ err, requestId, path: req.originalUrl }, "Non-operational AppError");
+      }
+      res.status(err.statusCode).json({
+        error: {
+          code: err.code,
+          message: err.message,
+          ...(err.details !== undefined ? { details: err.details } : {}),
+          requestId,
+        },
+      });
+      return;
+    }
+
+    if (err instanceof ZodError) {
+      res.status(400).json({
+        error: {
+          code: "VALIDATION_ERROR",
+          message: "Request validation failed.",
+          details: z.treeifyError(err),
+          requestId,
+        },
+      });
+      return;
+    }
+
+    logger.error({ err, requestId, path: req.originalUrl }, "Unhandled API error");
+    res.status(500).json({
+      error: {
+        code: "INTERNAL_ERROR",
+        message: "An unexpected error occurred.",
+        requestId,
+      },
+    });
+  };
+}

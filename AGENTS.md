@@ -1,0 +1,47 @@
+# AGENTS.md — Engineering Rules for Aura Elite Clothing
+
+Operating guide for AI coding agents and human contributors working in this repository.
+
+## Project Context
+
+**Aura Elite Clothing** is a production-grade, single-brand Indian D2C fashion e-commerce platform built as a **modular monolith + separate worker** inside a **pnpm + Turborepo monorepo**:
+
+- `apps/storefront` — Customer website (Next.js 16 App Router, port `3000`)
+- `apps/admin` — Operations dashboard (Next.js 16 App Router, port `3001`)
+- `apps/api` — Versioned REST API (`/api/v1`, Express 5, port `4000`)
+- `apps/worker` — BullMQ processors + Transactional Outbox relay (internal process)
+- `packages/*` — `db`, `domain`, `contracts`, `api-client`, `ui`, `config`, `logger`, `queue`, `email-templates`, `utils`, `eslint-config`, `typescript-config`
+
+Read `docs/ARCHITECTURE.md`, `docs/DATABASE_DESIGN.md`, `docs/SECURITY.md`, and `docs/IMPLEMENTATION_ROADMAP.md` before modifying domain logic or database schema.
+
+## Non-Negotiable Rules
+
+1. **Strict TypeScript:** No unjustified `any`, no silenced `@ts-ignore`, keep strict mode flags enabled.
+2. **Money = Integer Paise:** Never use floating-point arithmetic for prices, discounts, taxes, shipping, or refunds. Always use integer paise (`BIGINT`/`number` safe integer) + explicit `currency` (`INR`). Use `packages/domain` for all financial math and largest-remainder allocations.
+3. **Never Trust Client Values:** Recompute totals, discounts, GST, shipping, and eligibility server-side. Never accept `status`, `price`, or `paymentSuccess` from clients as authoritative.
+4. **Database Is Authoritative:** PostgreSQL is the sole source of truth for inventory, orders, and payments—never Redis. Enforce critical invariants (`on_hand_sellable >= reserved`, non-negativity, uniqueness) with DB `CHECK` constraints and partial indexes in Prisma migrations.
+5. **Respect Layer Boundaries:**
+   - Frontends (`storefront`, `admin`) must **never** import `packages/db`, `packages/queue`, `apps/api`, `apps/worker`, or server secrets (`NEXT_PUBLIC_` never holds secrets).
+   - `packages/domain` has **zero** imports from Express, Prisma, Redis, or vendor SDKs.
+   - API module flow: `Route → Middleware → Controller → Service → Repository → Prisma`. No Prisma inside controllers.
+6. **Transactions & External Calls:** Wrap critical state/inventory/order mutations in PostgreSQL transactions with deterministic SKU lock ordering (`variantId` sorted ascending). **Never** hold DB transactions open during external HTTP calls (Razorpay, Shiprocket, S3, Resend).
+7. **Outbox & Idempotency:** Emit async side effects via `outbox_events` in the same DB transaction as state changes. Require `Idempotency-Key` on checkout/payment/refund/fulfillment mutations and deduplicate webhooks in `webhook_events` using raw-body HMAC verification.
+8. **State Machines Only:** Never allow arbitrary PATCH updates to `order_status`, `payment_status`, `fulfillment_status`, or return status. Route every transition through the domain state machine and append to history tables.
+9. **Provider Isolation:** External vendors (Razorpay, Shiprocket, S3/R2, Resend, SMS/WhatsApp) must stay behind adapter interfaces. Guard mock adapters so they **crash on startup** if enabled when `NODE_ENV=production`.
+10. **Security First:** Argon2id passwords, hashed opaque sessions (separate `CUSTOMER` vs `ADMIN` cookies), CSRF check on cookie mutations, strict Zod `.strict()` schemas in `packages/contracts`, parameterized queries only (no `$queryRawUnsafe`), Pino PII redaction, `Cache-Control: no-store` on all private routes.
+11. **Zero Fabrications:** Never invent credentials, mock production API successes, skip verification, or claim tests passed unless actually run. Keep docs and ADRs updated when architectural decisions change.
+12. **Incremental Phases:** Do not implement future phases out of order or introduce unapproved dependencies (explain rationale before adding packages).
+
+## Phase Completion Report Format
+
+At the end of every implementation phase, report:
+
+1. Implementation summary
+2. Files created & modified
+3. Architecture decisions / ADRs added
+4. Database changes & migrations
+5. API endpoints added/changed
+6. Test results (commands actually executed + pass/fail output)
+7. Local run commands
+8. Known limitations, security notes & pending dependencies
+9. Next phase proposal (wait for review before proceeding)

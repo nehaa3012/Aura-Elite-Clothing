@@ -1,0 +1,56 @@
+import { type JobsOptions } from "bullmq";
+import { Redis } from "ioredis";
+
+export const QUEUE_NAMES = {
+  EMAIL: "email",
+  NOTIFICATIONS: "notifications",
+  INVENTORY_RESERVATION_EXPIRY: "inventory-reservation-expiry",
+  PAYMENT_RECONCILIATION: "payment-reconciliation",
+  SHIPMENT_CREATION: "shipment-creation",
+  SHIPMENT_TRACKING: "shipment-tracking",
+  REFUND_RECONCILIATION: "refund-reconciliation",
+  IMAGE_PROCESSING: "image-processing",
+  CART_ABANDONMENT: "cart-abandonment",
+  ANALYTICS: "analytics",
+} as const;
+
+export type QueueName = (typeof QUEUE_NAMES)[keyof typeof QUEUE_NAMES];
+
+export const DEFAULT_JOB_OPTIONS: JobsOptions = {
+  attempts: 5,
+  backoff: {
+    type: "exponential",
+    delay: 10_000,
+  },
+  removeOnComplete: {
+    age: 24 * 3600,
+    count: 1000,
+  },
+  removeOnFail: {
+    age: 7 * 24 * 3600,
+  },
+};
+
+/**
+ * Creates a Redis connection configured for BullMQ workers (maxRetriesPerRequest: null).
+ */
+export function createWorkerRedisConnection(redisUrl: string): Redis {
+  return new Redis(redisUrl, {
+    maxRetriesPerRequest: null,
+    enableReadyCheck: true,
+    retryStrategy(times) {
+      return Math.min(Math.max(times * 500, 1000), 20_000);
+    },
+  });
+}
+
+/**
+ * Creates a standard Redis client for caching, rate limiting, and API readiness checks.
+ */
+export function createRedisClient(redisUrl: string): Redis {
+  return new Redis(redisUrl, {
+    maxRetriesPerRequest: 2,
+    enableReadyCheck: true,
+    lazyConnect: true,
+  });
+}

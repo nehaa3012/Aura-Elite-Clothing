@@ -1,0 +1,22 @@
+@theme {
+  /* Aura Elite Clothing — Core Brand Tokens */
+  --color-obsidian: #111111;
+  --color-ivory: #f7f5f0;
+  --color-pure-white: #ffffff;
+  --color-charcoal: #252525;
+  --color-muted-gold: #b69a68;
+  --color-neutral-gray: #6b6b6b;
+  --color-hairline: #e5e2dc;
+
+  /* Semantic Status Tokens */
+  --color-success: #1f5e3b;
+  --color-warning: #8f5a0a;
+  --color-danger: #991b1b;
+
+  /* Editorial & UI Typography */
+  --font-serif: var(--font-cormorant-garamond), "Cormorant Garamond", Georgia, serif;
+  --font-sans: var(--font-manrope), "Manrope", system-ui, -apple-system, sans-serif;
+
+  /* Motion */
+  --ease-editorial: cubic-bezier(0.22, 1, 0.36, 1);
+}

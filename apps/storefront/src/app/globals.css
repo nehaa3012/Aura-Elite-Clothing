@@ -1,0 +1,12 @@
+@import "tailwindcss";
+@import "@aura/ui/theme.css";
+
+@source "../../../../packages/ui/src";
+
+html,
+body {
+  background-color: var(--color-pure-white);
+  color: var(--color-obsidian);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
