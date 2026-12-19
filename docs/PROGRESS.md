@@ -1,24 +1,24 @@
 # Aura Elite Clothing — Progress Tracker
 
-**Last verified:** 20 Dec 2026, on Windows with Node 26. **Now in:** Phase 1 built, awaiting review. **Next:** Phase 2.
+**Last verified:** 20 Dec 2026, on Windows with Node 26 and in GitHub CI. **Now in:** Phase 1 complete. **Next:** Phase 2, on a new branch.
 
 How to use this file: tick a box only after the work has been run and checked, then update the summary table. The full scope and exit criteria for each phase are in [IMPLEMENTATION_ROADMAP.md](IMPLEMENTATION_ROADMAP.md).
 
 ## Summary
 
-| Phase | What it delivers                  | Roadmap estimate | Done    | Status                     |
-| :---- | :-------------------------------- | :--------------- | :------ | :------------------------- |
-| 0     | Documentation and architecture    | —                | 11 / 12 | Sign-off pending           |
-| 1     | Project foundation and tooling    | 3–5 days         | 16 / 16 | **Built, awaiting review** |
-| 2     | Login, sessions, staff roles      | 4–6 days         | 0 / 10  | Not started                |
-| 3     | Products, variants, images, stock | 1.5–2 weeks      | 0 / 9   | Not started                |
-| 4     | Customer website                  | 1.5–2 weeks      | 0 / 9   | Not started                |
-| 5     | Cart, pricing, coupons, checkout  | 1.5–2 weeks      | 0 / 9   | Not started                |
-| 6     | Payments, invoices, orders        | 1.5–2 weeks      | 0 / 10  | Not started                |
-| 7     | Shipping                          | 1 week           | 0 / 7   | Not started                |
-| 8     | Returns, exchanges, refunds       | 1–1.5 weeks      | 0 / 7   | Not started                |
-| 9     | Analytics, CMS, marketing         | 1 week           | 0 / 7   | Not started                |
-| 10    | Testing, security, launch         | 1 week           | 0 / 8   | Not started                |
+| Phase | What it delivers                  | Roadmap estimate | Done    | Status           |
+| :---- | :-------------------------------- | :--------------- | :------ | :--------------- |
+| 0     | Documentation and architecture    | —                | 11 / 12 | 2 decisions open |
+| 1     | Project foundation and tooling    | 3–5 days         | 16 / 16 | **Complete**     |
+| 2     | Login, sessions, staff roles      | 4–6 days         | 0 / 11  | Not started      |
+| 3     | Products, variants, images, stock | 1.5–2 weeks      | 0 / 9   | Not started      |
+| 4     | Customer website                  | 1.5–2 weeks      | 0 / 9   | Not started      |
+| 5     | Cart, pricing, coupons, checkout  | 1.5–2 weeks      | 0 / 9   | Not started      |
+| 6     | Payments, invoices, orders        | 1.5–2 weeks      | 0 / 10  | Not started      |
+| 7     | Shipping                          | 1 week           | 0 / 7   | Not started      |
+| 8     | Returns, exchanges, refunds       | 1–1.5 weeks      | 0 / 7   | Not started      |
+| 9     | Analytics, CMS, marketing         | 1 week           | 0 / 7   | Not started      |
+| 10    | Testing, security, launch         | 1 week           | 0 / 8   | Not started      |
 
 **Overall: about 6% of the build.** This weights each phase by the midpoint of its roadmap estimate (about 65 working days for a senior team, Phases 1–10). No customer or admin feature exists yet.
 
@@ -37,7 +37,7 @@ Phase 11 (mobile apps, loyalty, AI features and so on) is post-launch and is not
 - [x] Testing strategy
 - [x] AGENTS.md
 - [x] ADR index
-- [ ] Sign off the 5 ADRs still marked "Proposed": 002, 004, 006, 009, 010
+- [ ] Approve the last 2 proposed ADRs: 009 (needed before Phase 3) and 010 (needed before Phase 6)
 
 ## Phase 1 — Foundation
 
@@ -50,7 +50,7 @@ Phase 11 (mobile apps, loyalty, AI features and so on) is post-launch and is not
 - [x] `/health/live` and `/health/ready` (real Postgres and Redis: `200` when up, `503` when stopped)
 - [x] Prisma 7 base schema (2 tables)
 - [x] Husky and lint-staged
-- [x] GitHub Actions CI
+- [x] GitHub Actions CI, passing on `main`
 - [x] Lint, typecheck, build and 18 tests pass
 - [x] Lint blocks frontends from importing the database package
 - [x] First database migration, with a schema drift check in CI
@@ -60,6 +60,9 @@ Phase 11 (mobile apps, loyalty, AI features and so on) is post-launch and is not
 
 ## Phase 2 — Login, sessions and roles
 
+Decided in ADR-011: Better Auth, with separate customer and staff logins, and MFA for all staff.
+
+- [ ] Better Auth proven with Prisma 7 and Postgres, and the auth docs updated to match
 - [ ] User, session, role and token tables, with migration
 - [ ] Customer register, login, logout, refresh
 - [ ] Email verification and password reset

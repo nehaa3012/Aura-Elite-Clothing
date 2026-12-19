@@ -5,7 +5,7 @@
 | **Architecture Style**      | Modular Monolith REST API + Separate Worker + 2 Next.js Frontends (Monorepo) |
 | **Runtime Target**          | Node.js 26 LTS ("Lithium", EOL Apr 2029)                                     |
 | **Package Manager / Build** | pnpm workspaces (`>=10`, tested locally on `12.29.0`) + Turborepo            |
-| **Status**                  | Phase 0 Draft — Pending Approval                                             |
+| **Status**                  | Active — Phase 1 complete                                                    |
 
 ---
 

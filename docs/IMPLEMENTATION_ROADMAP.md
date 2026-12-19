@@ -30,7 +30,7 @@ flowchart LR
 - **Deliverables:** `PRD.md`, `TECHNICAL_PRD.md`, `ARCHITECTURE.md`, `DATABASE_DESIGN.md`, `API_SPECIFICATION.md`, `SECURITY.md`, `UI_UX_GUIDELINES.md`, `IMPLEMENTATION_ROADMAP.md`, `TESTING_STRATEGY.md`, `AGENTS.md`, `docs/adr/README.md`.
 - **Exit Criteria:** All 12 Mermaid diagrams valid; missing Indian e-commerce requirements & unresolved business decisions documented; stakeholder sign-off on open ADRs before Phase 1 begins.
 
-### Phase 1 — Project Foundation & Tooling _(~3–5 days)_
+### Phase 1 — Project Foundation & Tooling _(Complete)_
 
 - **Scope:** Initialize Git, Turborepo, pnpm workspaces, `apps/storefront`, `apps/admin`, `apps/api`, `apps/worker`, shared packages (`db`, `domain`, `contracts`, `api-client`, `ui`, `config`, `logger`, `queue`, `email-templates`, `utils`, `eslint-config`, `typescript-config`), Docker Compose (`postgres`, `redis`, `minio`, `mailpit`), `.env.example`, Prisma 7 base setup + health migration, Zod env validation, Pino logger, `/health/live` & `/health/ready`, Husky + lint-staged, GitHub Actions CI.
 - **Verify Dependency Matrix:** Smoke-test Node 26 + Next 16 + Tailwind 4 + Express 5 + Prisma 7 + BullMQ 6 + Zod 4 + Argon2id + OpenAPI generator together.

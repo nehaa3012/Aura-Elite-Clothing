@@ -5,8 +5,8 @@
 | **Product Name**    | Aura Elite Clothing                                       |
 | **Business Model**  | Direct-to-Consumer (D2C), single-brand fashion e-commerce |
 | **Initial Market**  | India (Currency: `INR`, minor unit: paise)                |
-| **Phase**           | Phase 0 — Architecture & Specification                    |
-| **Document Status** | Draft for Stakeholder Review                              |
+| **Phase**           | Phase 1 complete; Phase 2 next                            |
+| **Document Status** | Active (open decisions in 2.3)                            |
 
 ---
 
