@@ -17,6 +17,7 @@
     "@aura/contracts": "workspace:*",
     "@aura/ui": "workspace:*",
     "@aura/utils": "workspace:*",
+    "better-auth": "1.7.31",
     "lucide-react": "^0.511.0",
     "next": "^16.0.0",
     "react": "^19.1.0",

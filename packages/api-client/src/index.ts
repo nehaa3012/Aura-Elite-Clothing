@@ -80,3 +80,5 @@ export function createApiClient(config: ApiClientConfig) {
 
   return { request };
 }
+
+export { readAuthError, type AuthErrorInfo } from "./auth-error.js";
