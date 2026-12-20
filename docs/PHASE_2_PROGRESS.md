@@ -13,14 +13,14 @@
 | 2   | Secrets & environment config (`@aura/config`)       | Done        | `817a49a` | Versioned `STAFF_AUTH_SECRET`, `OUTBOX_ENCRYPTION_KEY`      |
 | 3   | Encrypted outbox, relay & email worker              | Done        | `fb6b23c` | AES-256-GCM + HKDF, `error-handler.ts` redaction            |
 | 4   | Customer auth API, `/me`, rate limit & origin check | Done        | `cbb046b` | `aec_cust`, `SameSite=Lax`, OpenAPI `/me`                   |
-| 5   | Admin login, mandatory MFA, audit helper & CLI      | Done        | Commit 6  | `aec_admin`, TOTP replay guard, fail-closed `mfaVerifiedAt` |
-| 6   | Admin route protection (`createAdminRouter`)        | In progress | —         | `requireStaff`, `requireRecentMfa`, `/admin/me`             |
-| 7   | Admin account management & audit log API            | Not started | —         | `FOR UPDATE` last-admin check, cursor pagination            |
-| 8   | Storefront auth screens                             | Not started | —         | Login, register, verify, forgot/reset, account              |
+| 5   | Admin login, mandatory MFA, audit helper & CLI      | Done        | `19e7e13` | `aec_admin`, TOTP replay guard, fail-closed `mfaVerifiedAt` |
+| 6   | Admin route protection (`createAdminRouter`)        | Done        | Commit 7  | `requireStaff`, `requireRecentMfa`, `/admin/me`             |
+| 7   | Admin account management & audit log API            | Done        | Commit 7  | `FOR UPDATE` last-admin check, cursor pagination            |
+| 8   | Storefront auth screens                             | In progress | —         | Login, register, verify, forgot/reset, account              |
 | 9   | Admin login & MFA screens                           | Not started | —         | Login, MFA, setup QR, backup codes, step-up dialog          |
 | 10  | CI, docs & full verification report                 | Not started | —         | Dual test DBs in CI, update ADR-governed docs               |
 
-**Completed:** 5 / 10 tasks (50%)
+**Completed:** 7 / 10 tasks (70%)
 
 ## Review Issues Folded Into Plan
 
@@ -78,14 +78,14 @@
 
 ### Task 6 — Admin route protection
 
-- [ ] `require-staff.ts` & `createAdminRouter` + `GET /admin/me` + OpenAPI
-- [ ] Integration tests pass
+- [x] `require-staff.ts` & `createAdminRouter` + `GET /admin/me` + OpenAPI
+- [x] Integration tests pass
 
 ### Task 7 — Admin account management & audit log API
 
-- [ ] `packages/contracts/src/staff/index.ts` + OpenAPI
-- [ ] `staff` & `audit` routes/controllers/services/repositories
-- [ ] Integration tests pass (concurrency, rollback, secret redaction)
+- [x] `packages/contracts/src/staff/index.ts` + OpenAPI
+- [x] `staff` & `audit` routes/controllers/services/repositories
+- [x] Integration tests pass (concurrency, rollback, secret redaction)
 
 ### Task 8 — Storefront auth screens
 
