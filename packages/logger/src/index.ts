@@ -14,6 +14,11 @@ export const REDACT_PATHS = [
   "razorpaySignature",
   "email",
   "phone",
+  "url",
+  "to",
+  "code",
+  "backupCodes",
+  "totpURI",
   "*.password",
   "*.passwordHash",
   "*.token",
@@ -23,12 +28,31 @@ export const REDACT_PATHS = [
   "*.phone",
   "*.address",
   "*.razorpaySignature",
+  "*.url",
+  "*.to",
+  "*.code",
+  "*.backupCodes",
+  "*.totpURI",
 ];
+
+/**
+ * Strips the query string and fragment from a request URL before logging
+ * so magic-link / verification / reset tokens never hit logs.
+ */
+export function stripQuery(url: string): string {
+  const queryIdx = url.indexOf("?");
+  const hashIdx = url.indexOf("#");
+  let cut = url.length;
+  if (queryIdx !== -1 && queryIdx < cut) cut = queryIdx;
+  if (hashIdx !== -1 && hashIdx < cut) cut = hashIdx;
+  return url.slice(0, cut);
+}
 
 export interface CreateLoggerOptions {
   service: string;
   env: string;
   level?: string;
+  destination?: pino.DestinationStream;
 }
 
 export function createLogger(options: CreateLoggerOptions): Logger {
@@ -59,7 +83,7 @@ export function createLogger(options: CreateLoggerOptions): Logger {
       : {}),
   };
 
-  return pino(config);
+  return options.destination ? pino(config, options.destination) : pino(config);
 }
 
 export type { Logger };

@@ -3,7 +3,7 @@ import express, { type Express } from "express";
 import helmet from "helmet";
 import { pinoHttp } from "pino-http";
 import type { ApiEnv } from "@aura/config";
-import type { Logger } from "@aura/logger";
+import { stripQuery, type Logger } from "@aura/logger";
 import { createErrorHandler, notFoundHandler } from "./middleware/error-handler.js";
 import { getRequestId, requestIdMiddleware } from "./middleware/request-id.js";
 import { createHealthRouter, type HealthCheckDeps } from "./modules/health/health.routes.js";
@@ -23,6 +23,13 @@ export function createApp({ env, logger, healthChecks }: CreateAppOptions): Expr
     pinoHttp({
       logger,
       genReqId: (_req, res) => getRequestId(res),
+      serializers: {
+        req: (req: { id?: unknown; method?: string; url?: string }) => ({
+          id: req.id,
+          method: req.method,
+          path: typeof req.url === "string" ? stripQuery(req.url) : req.url,
+        }),
+      },
       autoLogging: {
         ignore: (req) => req.url === "/api/v1/health/live",
       },

@@ -10,9 +10,9 @@
 | :-- | :-------------------------------------------------- | :---------- | :-------- | :---------------------------------------------------------- |
 | 0   | Review fixes + Phase 2 docs & tracker               | Done        | `8afc8e1` | Folded review findings into design & plan                   |
 | 1   | Tables, test DB & Better Auth Prisma 7 proof        | Done        | `a91bfcd` | 5/5 proof tests pass, 0 schema drift                        |
-| 2   | Secrets & environment config (`@aura/config`)       | Done        | Commit 3  | Versioned `STAFF_AUTH_SECRET`, `OUTBOX_ENCRYPTION_KEY`      |
-| 3   | Encrypted outbox, relay & email worker              | In progress | —         | AES-256-GCM + HKDF, `error-handler.ts` redaction            |
-| 4   | Customer auth API, `/me`, rate limit & origin check | Not started | —         | `aec_cust`, `SameSite=Lax`, OpenAPI `/me`                   |
+| 2   | Secrets & environment config (`@aura/config`)       | Done        | `817a49a` | Versioned `STAFF_AUTH_SECRET`, `OUTBOX_ENCRYPTION_KEY`      |
+| 3   | Encrypted outbox, relay & email worker              | Done        | Commit 4  | AES-256-GCM + HKDF, `error-handler.ts` redaction            |
+| 4   | Customer auth API, `/me`, rate limit & origin check | In progress | —         | `aec_cust`, `SameSite=Lax`, OpenAPI `/me`                   |
 | 5   | Admin login, mandatory MFA, audit helper & CLI      | Not started | —         | `aec_admin`, TOTP replay guard, fail-closed `mfaVerifiedAt` |
 | 6   | Admin route protection (`createAdminRouter`)        | Not started | —         | `requireStaff`, `requireRecentMfa`, `/admin/me`             |
 | 7   | Admin account management & audit log API            | Not started | —         | `FOR UPDATE` last-admin check, cursor pagination            |
@@ -20,7 +20,7 @@
 | 9   | Admin login & MFA screens                           | Not started | —         | Login, MFA, setup QR, backup codes, step-up dialog          |
 | 10  | CI, docs & full verification report                 | Not started | —         | Dual test DBs in CI, update ADR-governed docs               |
 
-**Completed:** 2 / 10 tasks (20%)
+**Completed:** 3 / 10 tasks (30%)
 
 ## Review Issues Folded Into Plan
 
@@ -57,10 +57,10 @@
 
 ### Task 3 — Encrypted outbox, relay & email worker
 
-- [ ] `packages/queue/src/sealed-payload.ts` + tests
-- [ ] `packages/email-templates/src/auth.ts` + tests
-- [ ] Logger redaction + query-string stripping in `pinoHttp` and `error-handler.ts` + tests
-- [ ] Worker outbox relay (`FOR UPDATE SKIP LOCKED`), `SmtpEmailSender`, `ResendEmailSender` + integration tests
+- [x] `packages/queue/src/sealed-payload.ts` + tests
+- [x] `packages/email-templates/src/auth.ts` + tests
+- [x] Logger redaction + query-string stripping in `pinoHttp` and `error-handler.ts` + tests
+- [x] Worker outbox relay (`FOR UPDATE SKIP LOCKED`), `SmtpEmailSender`, `ResendEmailSender` + integration tests
 
 ### Task 4 — Customer auth API
 

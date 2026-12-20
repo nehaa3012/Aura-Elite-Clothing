@@ -1,5 +1,5 @@
 import type { NextFunction, Request, Response } from "express";
-import type { Logger } from "@aura/logger";
+import { stripQuery, type Logger } from "@aura/logger";
 import { ZodError, z } from "zod";
 import { AppError } from "../errors/app-error.js";
 import { getRequestId } from "./request-id.js";
@@ -20,7 +20,10 @@ export function createErrorHandler(logger: Logger) {
 
     if (err instanceof AppError) {
       if (!err.isOperational) {
-        logger.error({ err, requestId, path: req.originalUrl }, "Non-operational AppError");
+        logger.error(
+          { err, requestId, path: stripQuery(req.originalUrl) },
+          "Non-operational AppError",
+        );
       }
       res.status(err.statusCode).json({
         error: {
@@ -45,7 +48,7 @@ export function createErrorHandler(logger: Logger) {
       return;
     }
 
-    logger.error({ err, requestId, path: req.originalUrl }, "Unhandled API error");
+    logger.error({ err, requestId, path: stripQuery(req.originalUrl) }, "Unhandled API error");
     res.status(500).json({
       error: {
         code: "INTERNAL_ERROR",

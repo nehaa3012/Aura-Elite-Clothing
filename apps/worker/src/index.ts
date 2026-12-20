@@ -1,9 +1,11 @@
 import { config as loadDotenv } from "dotenv";
-import { Worker } from "bullmq";
+import { Queue, Worker } from "bullmq";
 import { loadWorkerEnv } from "@aura/config";
 import { createPrismaClient, pingDatabase } from "@aura/db";
 import { createLogger } from "@aura/logger";
 import { QUEUE_NAMES, createWorkerRedisConnection } from "@aura/queue";
+import { processEmailOutboxJob, type OutboxEmailJobData } from "./email/processor.js";
+import { createEmailSender } from "./email/sender.js";
 import { startOutboxRelay } from "./outbox/relay.js";
 
 // Local development keeps a single .env at the repository root; real env vars take precedence.
@@ -18,11 +20,21 @@ const logger = createLogger({
 
 const prisma = createPrismaClient(env.DATABASE_URL);
 const connection = createWorkerRedisConnection(env.REDIS_URL);
+const emailQueue = new Queue<OutboxEmailJobData>(QUEUE_NAMES.EMAIL, { connection });
+const emailSender = createEmailSender(env);
 
-const emailWorker = new Worker(
+const emailWorker = new Worker<OutboxEmailJobData>(
   QUEUE_NAMES.EMAIL,
   async (job) => {
-    logger.info({ jobId: job.id, name: job.name }, "Email processor stub invoked");
+    await processEmailOutboxJob(
+      {
+        prisma,
+        logger,
+        sender: emailSender,
+        encryptionKey: env.OUTBOX_ENCRYPTION_KEY,
+      },
+      job.data,
+    );
   },
   { connection, concurrency: 5 },
 );
@@ -33,6 +45,7 @@ emailWorker.on("failed", (job, err) => {
 
 const stopOutbox = startOutboxRelay({
   prisma,
+  emailQueue,
   logger,
   pollIntervalMs: env.OUTBOX_POLL_INTERVAL_MS,
 });
@@ -52,7 +65,12 @@ void bootstrap();
 async function shutdown(signal: string): Promise<void> {
   logger.info({ signal }, "Worker shutting down gracefully");
   stopOutbox();
-  await Promise.allSettled([emailWorker.close(), prisma.$disconnect(), connection.quit()]);
+  await Promise.allSettled([
+    emailWorker.close(),
+    emailQueue.close(),
+    prisma.$disconnect(),
+    connection.quit(),
+  ]);
   process.exit(0);
 }
 

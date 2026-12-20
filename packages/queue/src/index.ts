@@ -2,6 +2,7 @@ import { type JobsOptions } from "bullmq";
 import { Redis } from "ioredis";
 
 export type { Redis };
+export { sealPayload, openPayload } from "./sealed-payload.js";
 
 export const QUEUE_NAMES = {
   EMAIL: "email",
