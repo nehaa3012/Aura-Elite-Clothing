@@ -1,6 +1,8 @@
 import { type JobsOptions } from "bullmq";
 import { Redis } from "ioredis";
 
+export type { Redis };
+
 export const QUEUE_NAMES = {
   EMAIL: "email",
   NOTIFICATIONS: "notifications",

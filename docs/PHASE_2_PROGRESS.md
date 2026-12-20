@@ -6,21 +6,21 @@
 
 ## Summary
 
-| #   | Task                                                | Status      | Commit | Notes                                                       |
-| :-- | :-------------------------------------------------- | :---------- | :----- | :---------------------------------------------------------- |
-| 0   | Review fixes + Phase 2 docs & tracker               | In progress | —      | Folded review findings into design & plan                   |
-| 1   | Tables, test DB & Better Auth Prisma 7 proof        | Not started | —      | Risk-first gate                                             |
-| 2   | Secrets & environment config (`@aura/config`)       | Not started | —      | Versioned `STAFF_AUTH_SECRET`, `OUTBOX_ENCRYPTION_KEY`      |
-| 3   | Encrypted outbox, relay & email worker              | Not started | —      | AES-256-GCM + HKDF, `error-handler.ts` redaction            |
-| 4   | Customer auth API, `/me`, rate limit & origin check | Not started | —      | `aec_cust`, `SameSite=Lax`, OpenAPI `/me`                   |
-| 5   | Admin login, mandatory MFA, audit helper & CLI      | Not started | —      | `aec_admin`, TOTP replay guard, fail-closed `mfaVerifiedAt` |
-| 6   | Admin route protection (`createAdminRouter`)        | Not started | —      | `requireStaff`, `requireRecentMfa`, `/admin/me`             |
-| 7   | Admin account management & audit log API            | Not started | —      | `FOR UPDATE` last-admin check, cursor pagination            |
-| 8   | Storefront auth screens                             | Not started | —      | Login, register, verify, forgot/reset, account              |
-| 9   | Admin login & MFA screens                           | Not started | —      | Login, MFA, setup QR, backup codes, step-up dialog          |
-| 10  | CI, docs & full verification report                 | Not started | —      | Dual test DBs in CI, update ADR-governed docs               |
+| #   | Task                                                | Status      | Commit    | Notes                                                       |
+| :-- | :-------------------------------------------------- | :---------- | :-------- | :---------------------------------------------------------- |
+| 0   | Review fixes + Phase 2 docs & tracker               | Done        | `8afc8e1` | Folded review findings into design & plan                   |
+| 1   | Tables, test DB & Better Auth Prisma 7 proof        | Done        | Commit 2  | 5/5 proof tests pass, 0 schema drift                        |
+| 2   | Secrets & environment config (`@aura/config`)       | In progress | —         | Versioned `STAFF_AUTH_SECRET`, `OUTBOX_ENCRYPTION_KEY`      |
+| 3   | Encrypted outbox, relay & email worker              | Not started | —         | AES-256-GCM + HKDF, `error-handler.ts` redaction            |
+| 4   | Customer auth API, `/me`, rate limit & origin check | Not started | —         | `aec_cust`, `SameSite=Lax`, OpenAPI `/me`                   |
+| 5   | Admin login, mandatory MFA, audit helper & CLI      | Not started | —         | `aec_admin`, TOTP replay guard, fail-closed `mfaVerifiedAt` |
+| 6   | Admin route protection (`createAdminRouter`)        | Not started | —         | `requireStaff`, `requireRecentMfa`, `/admin/me`             |
+| 7   | Admin account management & audit log API            | Not started | —         | `FOR UPDATE` last-admin check, cursor pagination            |
+| 8   | Storefront auth screens                             | Not started | —         | Login, register, verify, forgot/reset, account              |
+| 9   | Admin login & MFA screens                           | Not started | —         | Login, MFA, setup QR, backup codes, step-up dialog          |
+| 10  | CI, docs & full verification report                 | Not started | —         | Dual test DBs in CI, update ADR-governed docs               |
 
-**Completed:** 0 / 10 tasks (0%)
+**Completed:** 1 / 10 tasks (10%)
 
 ## Review Issues Folded Into Plan
 
@@ -42,12 +42,12 @@
 
 ### Task 1 — Tables, test DB & Better Auth proof
 
-- [ ] Add models (`User`, `Session`, `Account`, `Verification`, `StaffUser`, `StaffSession`, `StaffAccount`, `StaffVerification`, `StaffTwoFactor`, `AuditLog`) + `StaffStatus`
-- [ ] Generate migration with email `CHECK` constraints & `audit_logs` append-only trigger
-- [ ] Export `StaffStatus` from `@aura/db` and `type { Redis }` from `@aura/queue`
-- [ ] Add `prepareTestDatabase` & `truncateAll` (`@aura/db/testing`) + API Vitest harness
-- [ ] Install `better-auth@1.7.31` in `@aura/api` and verify proof tests on real Postgres
-- [ ] `pnpm --filter @aura/db db:check-drift` exits 0
+- [x] Add models (`User`, `Session`, `Account`, `Verification`, `StaffUser`, `StaffSession`, `StaffAccount`, `StaffVerification`, `StaffTwoFactor`, `AuditLog`) + `StaffStatus`
+- [x] Generate migration with email `CHECK` constraints & `audit_logs` append-only trigger
+- [x] Export `StaffStatus` from `@aura/db` and `type { Redis }` from `@aura/queue`
+- [x] Add `prepareTestDatabase` & `truncateAll` (`@aura/db/testing`) + API Vitest harness
+- [x] Install `better-auth@1.7.31` in `@aura/api` and verify proof tests on real Postgres
+- [x] `pnpm --filter @aura/db db:check-drift` exits 0
 
 ### Task 2 — Secrets & environment config
 

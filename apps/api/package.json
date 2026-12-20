@@ -21,6 +21,7 @@
     "@aura/queue": "workspace:*",
     "@aura/utils": "workspace:*",
     "@node-rs/argon2": "^2.2.2",
+    "better-auth": "1.7.31",
     "cors": "^2.8.5",
     "dotenv": "^16.5.0",
     "express": "^5.1.0",
