@@ -7,7 +7,10 @@ import { createRedisClient } from "@aura/queue";
 import { createApp } from "../src/app.js";
 import { createCustomerAuth } from "../src/modules/auth/customer-auth.js";
 import { createStaffAuth } from "../src/modules/auth/staff-auth.js";
-import { createStaffMember } from "../src/modules/staff/staff-account.service.js";
+import {
+  bootstrapFirstAdmin,
+  createStaffMember,
+} from "../src/modules/staff/staff-account.service.js";
 import { ADMIN_ORIGIN, OUTBOX_KEY, createActiveAdmin } from "./admin-test-helpers.js";
 import { createTestContext, type TestContext } from "./harness.js";
 
@@ -259,5 +262,90 @@ describe("Phase 2 review fixes (TDD)", () => {
       .send({ email: "big@auraelite.local", name: "X".repeat(120 * 1024) });
     expect(huge.status).toBe(413);
     expect(huge.body.error.code).toBe("VALIDATION_ERROR");
+  });
+
+  it("allows recovering from a mistyped bootstrap admin email before any admin completes onboarding", async () => {
+    const first = await bootstrapFirstAdmin(adminDeps, {
+      email: "adimn-typo@auraelite.local",
+      name: "Store Admin",
+    });
+
+    // Without replacePending -> refused cleanly
+    await expect(
+      bootstrapFirstAdmin(adminDeps, {
+        email: "admin@auraelite.local",
+        name: "Store Admin",
+      }),
+    ).rejects.toThrow(/replace-pending/i);
+
+    // With replacePending -> disables the mistyped un-onboarded admin, revokes its invite token, creates the new one
+    const second = await bootstrapFirstAdmin(adminDeps, {
+      email: "admin@auraelite.local",
+      name: "Store Admin",
+      replacePending: true,
+    });
+    expect(second.id).not.toBe(first.id);
+
+    const oldRow = await ctx.prisma.staffUser.findUniqueOrThrow({ where: { id: first.id } });
+    expect(oldRow.status).toBe("DISABLED");
+    expect(await ctx.prisma.staffVerification.count({ where: { value: first.id } })).toBe(0);
+
+    // Once an operational admin exists (password + MFA), even replacePending is refused
+    await createActiveAdmin(ctx, adminDeps, app, { email: "real-op@auraelite.local" });
+    await expect(
+      bootstrapFirstAdmin(adminDeps, {
+        email: "blocked@auraelite.local",
+        name: "Blocked",
+        replacePending: true,
+      }),
+    ).rejects.toThrow(/operational admin already exists/i);
+  });
+
+  it("rejects bare domains and shortlinks in customer sign-up names while allowing initials and titles", async () => {
+    for (const scamName of [
+      "Claim at evil.example/x",
+      "bit.ly/abc",
+      "visit free-gifts.com",
+      "t.me/scam",
+    ]) {
+      const res = await request(app)
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", STOREFRONT_ORIGIN)
+        .send({ name: scamName, email: "scamcheck@example.com", password: "StrongPassword123!" });
+      expect(res.status, scamName).toBe(400);
+      expect(res.body.error.code).toBe("VALIDATION_ERROR");
+    }
+
+    for (const [idx, validName] of [
+      "Dr. Asha Rao",
+      "A.K. Sharma",
+      "Mary-Jane O'Connor",
+    ].entries()) {
+      const res = await request(app)
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", STOREFRONT_ORIGIN)
+        .send({
+          name: validName,
+          email: `valid-name-${idx}@example.com`,
+          password: "StrongPassword123!",
+        });
+      expect(res.status, validName).toBe(200);
+    }
+  });
+
+  it("returns 400 VALIDATION_ERROR (not 500) for null characters in email on admin and customer login", async () => {
+    const adminRes = await request(app)
+      .post("/api/v1/admin/auth/sign-in/email")
+      .set("Origin", ADMIN_ORIGIN)
+      .send({ email: "admin\u0000@auraelite.local", password: "AdminStrongPassword1!" });
+    expect(adminRes.status).toBe(400);
+    expect(adminRes.body.error.code).toBe("VALIDATION_ERROR");
+
+    const custRes = await request(app)
+      .post("/api/v1/auth/sign-in/email")
+      .set("Origin", STOREFRONT_ORIGIN)
+      .send({ email: "user\u0000@example.com", password: "StrongPassword123!" });
+    expect(custRes.status).toBe(400);
+    expect(custRes.body.error.code).toBe("VALIDATION_ERROR");
   });
 });

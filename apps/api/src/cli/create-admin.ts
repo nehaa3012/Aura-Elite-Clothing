@@ -5,7 +5,7 @@ import { createPrismaClient } from "@aura/db";
 import { createLogger } from "@aura/logger";
 import { createRedisClient } from "@aura/queue";
 import { createStaffAuth } from "../modules/auth/staff-auth.js";
-import { createStaffMember } from "../modules/staff/staff-account.service.js";
+import { bootstrapFirstAdmin } from "../modules/staff/staff-account.service.js";
 
 loadDotenv({ path: new URL("../../../../.env", import.meta.url) });
 
@@ -18,8 +18,9 @@ function readFlag(name: string): string | undefined {
 async function main(): Promise<void> {
   const email = readFlag("email");
   const name = readFlag("name");
+  const replacePending = process.argv.includes("--replace-pending");
   if (!email || !name) {
-    console.error("Usage: pnpm admin:create --email <email> --name <name>");
+    console.error("Usage: pnpm admin:create --email <email> --name <name> [--replace-pending]");
     process.exit(1);
   }
 
@@ -38,24 +39,18 @@ async function main(): Promise<void> {
   const redis = createRedisClient(env.REDIS_URL);
 
   try {
-    const activeCount = await prisma.staffUser.count({ where: { status: "ACTIVE" } });
-    if (activeCount > 0) {
-      console.error(
-        "Refused: an active admin account already exists. Use POST /api/v1/admin/staff instead.",
-      );
-      process.exitCode = 1;
-      return;
-    }
-
     const staffAuth = createStaffAuth({ env, prisma, redis, logger });
-    const created = await createStaffMember(
+    const created = await bootstrapFirstAdmin(
       { env, prisma, redis, logger, staffAuth },
-      { email: parsed.data.email, name: parsed.data.name, actorStaffId: null },
+      { email: parsed.data.email, name: parsed.data.name, replacePending },
     );
 
     console.log(
       `Admin account created (${created.id}). A 24-hour set-password email has been queued in outbox_events.`,
     );
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : "Failed to create admin account.");
+    process.exitCode = 1;
   } finally {
     await Promise.allSettled([prisma.$disconnect(), redis.quit()]);
   }

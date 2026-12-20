@@ -48,6 +48,14 @@ function sha256Short(value: string): string {
   return createHash("sha256").update(value).digest("hex").slice(0, 32);
 }
 
+function hasControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
+
 export function isRecentMfa(mfaVerifiedAt: Date | null | undefined): boolean {
   if (!mfaVerifiedAt) return false;
   return Date.now() - mfaVerifiedAt.getTime() <= RECENT_MFA_WINDOW_MS;
@@ -218,6 +226,12 @@ export function createStaffAuth(deps: AuthDeps) {
         let normalizedEmail: string | undefined;
 
         if (body && typeof body["email"] === "string") {
+          if (hasControlChar(body["email"])) {
+            throw new APIError("BAD_REQUEST", {
+              code: "VALIDATION_ERROR",
+              message: "Invalid email address.",
+            });
+          }
           normalizedEmail = body["email"].trim().toLowerCase();
           body["email"] = normalizedEmail;
         }

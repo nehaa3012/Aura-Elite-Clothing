@@ -42,7 +42,8 @@ function hasControlChar(value: string): boolean {
   return false;
 }
 
-const URL_IN_NAME_PATTERN = /https?:\/\/|www\./i;
+const URL_IN_NAME_PATTERN =
+  /https?:\/\/|www\.|ftp:\/\/|mailto:|\b[a-z0-9-]+\.[a-z]{2,24}\/\S*|\b[a-z0-9-]{2,}\.(?:com|net|org|io|co|in|ly|me|gg|xyz|info|biz|shop|online|site|link|click|app|dev|example|edu|gov|tv|cc|tk|ml|ga|cf|gq|top|vip|club|pro|live|store|page|to|is|ai|uk|us|de|ru|cn|jp|fr|br|au|ca)\b/i;
 
 function validateSignUpFields(body: Record<string, unknown>): void {
   const rawName = body["name"];
@@ -211,6 +212,12 @@ export function createCustomerAuth(deps: AuthDeps) {
         let normalizedEmail: string | undefined;
 
         if (body && typeof body["email"] === "string") {
+          if (hasControlChar(body["email"])) {
+            throw new APIError("BAD_REQUEST", {
+              code: "VALIDATION_ERROR",
+              message: "Invalid email address.",
+            });
+          }
           normalizedEmail = body["email"].trim().toLowerCase();
           body["email"] = normalizedEmail;
         }

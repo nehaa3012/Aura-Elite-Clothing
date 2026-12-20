@@ -102,6 +102,87 @@ export async function createStaffMember(
   return { id: staffId };
 }
 
+/**
+ * Bootstraps the first admin account via CLI.
+ * Refuses if any operational admin (ACTIVE + password + MFA) already exists.
+ * If only un-onboarded ACTIVE admin(s) exist (e.g., mistyped email), requires
+ * `replacePending: true` to disable them and revoke their pending invite tokens.
+ */
+export async function bootstrapFirstAdmin(
+  deps: StaffServiceDeps,
+  input: {
+    email: string;
+    name: string;
+    replacePending?: boolean;
+  },
+): Promise<{ id: string }> {
+  const parsed = createStaffBodySchema.parse({
+    email: input.email.trim().toLowerCase(),
+    name: input.name,
+  });
+
+  const operationalCount = await deps.prisma.staffUser.count({
+    where: {
+      status: "ACTIVE",
+      twoFactorEnabled: true,
+      accounts: {
+        some: {
+          providerId: "credential",
+          password: { not: null },
+        },
+      },
+    },
+  });
+  if (operationalCount > 0) {
+    throw new AppError({
+      statusCode: 409,
+      code: "CONFLICT",
+      message: "An operational admin already exists. Use POST /api/v1/admin/staff instead.",
+    });
+  }
+
+  const pendingAdmins = await deps.prisma.staffUser.findMany({
+    where: { status: "ACTIVE" },
+    select: { id: true, email: true, status: true },
+  });
+
+  if (pendingAdmins.length > 0) {
+    if (!input.replacePending) {
+      const emails = pendingAdmins.map((a) => a.email).join(", ");
+      throw new AppError({
+        statusCode: 409,
+        code: "CONFLICT",
+        message: `An un-onboarded admin (${emails}) already exists. Re-run with --replace-pending to disable it and create a new bootstrap admin.`,
+      });
+    }
+
+    await deps.prisma.$transaction(async (tx) => {
+      for (const pending of pendingAdmins) {
+        await tx.staffUser.update({
+          where: { id: pending.id },
+          data: { status: "DISABLED" },
+        });
+        await tx.staffSession.deleteMany({ where: { userId: pending.id } });
+        await tx.staffVerification.deleteMany({ where: { value: pending.id } });
+        await recordAudit(tx, {
+          actorStaffId: null,
+          action: "staff.bootstrap_replaced",
+          entityType: "staff_user",
+          entityId: pending.id,
+          before: { status: pending.status },
+          after: { status: "DISABLED" },
+        });
+      }
+    });
+  }
+
+  return createStaffMember(deps, {
+    email: parsed.email,
+    name: parsed.name,
+    actorStaffId: null,
+  });
+}
+
 export async function resetStaffMfa(
   deps: AuthDeps,
   input: {
