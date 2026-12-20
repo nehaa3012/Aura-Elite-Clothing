@@ -1,0 +1,107 @@
+# Phase 2 Progress Tracker — Authentication, Sessions & Admin Access
+
+**Branch:** `feature/phase-2-auth`  
+**Design:** [docs/design/phase-2-auth.md](design/phase-2-auth.md) (ADR-011, ADR-012)  
+**Plan:** [docs/superpowers/plans/phase-2-auth.md](superpowers/plans/phase-2-auth.md)
+
+## Summary
+
+| #   | Task                                                | Status      | Commit | Notes                                                       |
+| :-- | :-------------------------------------------------- | :---------- | :----- | :---------------------------------------------------------- |
+| 0   | Review fixes + Phase 2 docs & tracker               | In progress | —      | Folded review findings into design & plan                   |
+| 1   | Tables, test DB & Better Auth Prisma 7 proof        | Not started | —      | Risk-first gate                                             |
+| 2   | Secrets & environment config (`@aura/config`)       | Not started | —      | Versioned `STAFF_AUTH_SECRET`, `OUTBOX_ENCRYPTION_KEY`      |
+| 3   | Encrypted outbox, relay & email worker              | Not started | —      | AES-256-GCM + HKDF, `error-handler.ts` redaction            |
+| 4   | Customer auth API, `/me`, rate limit & origin check | Not started | —      | `aec_cust`, `SameSite=Lax`, OpenAPI `/me`                   |
+| 5   | Admin login, mandatory MFA, audit helper & CLI      | Not started | —      | `aec_admin`, TOTP replay guard, fail-closed `mfaVerifiedAt` |
+| 6   | Admin route protection (`createAdminRouter`)        | Not started | —      | `requireStaff`, `requireRecentMfa`, `/admin/me`             |
+| 7   | Admin account management & audit log API            | Not started | —      | `FOR UPDATE` last-admin check, cursor pagination            |
+| 8   | Storefront auth screens                             | Not started | —      | Login, register, verify, forgot/reset, account              |
+| 9   | Admin login & MFA screens                           | Not started | —      | Login, MFA, setup QR, backup codes, step-up dialog          |
+| 10  | CI, docs & full verification report                 | Not started | —      | Dual test DBs in CI, update ADR-governed docs               |
+
+**Completed:** 0 / 10 tasks (0%)
+
+## Review Issues Folded Into Plan
+
+- [x] `apps/api/src/middleware/error-handler.ts` logs `req.originalUrl` — added to Task 3 query-string stripping
+- [x] Rewrite email verification / reset / invite URLs from raw token to frontend origins (no API link, no double encoding)
+- [x] Fail closed (`500`, strip `Set-Cookie`) if `mfaVerifiedAt` update fails in Task 5 `after` hook
+- [x] Explicitly add `better-auth@1.7.31` to `apps/api/package.json` and re-export `type { Redis }` from `@aura/queue`
+- [x] Set `Cache-Control: no-store` explicitly on `mountAuth`, `/me`, `createAdminRouter`, and auth/admin errors
+- [x] Document host-only cookies on API origin (no wildcard `Domain=.auraelite.in`)
+- [x] Confirm TOTP replay guard runs on initial enrolment confirmation too
+- [x] Re-export `StaffStatus` from `@aura/db`; document `TRUNCATE ... CASCADE` in `truncateAll`
+- [x] Check every parsed `STAFF_AUTH_SECRET` version against sample-value pattern and uniqueness
+- [x] Register `/me` and `/admin/me` in `createOpenApiDocument()`
+- [x] Remove unused `X-CSRF-Token` from `cors.allowedHeaders` in `apps/api/src/app.ts`
+- [x] Update existing `packages/config/src/index.test.ts` instead of creating anew
+- [x] Align design Section 10 doc-update timing with Task 10
+
+## Detailed Checklist
+
+### Task 1 — Tables, test DB & Better Auth proof
+
+- [ ] Add models (`User`, `Session`, `Account`, `Verification`, `StaffUser`, `StaffSession`, `StaffAccount`, `StaffVerification`, `StaffTwoFactor`, `AuditLog`) + `StaffStatus`
+- [ ] Generate migration with email `CHECK` constraints & `audit_logs` append-only trigger
+- [ ] Export `StaffStatus` from `@aura/db` and `type { Redis }` from `@aura/queue`
+- [ ] Add `prepareTestDatabase` & `truncateAll` (`@aura/db/testing`) + API Vitest harness
+- [ ] Install `better-auth@1.7.31` in `@aura/api` and verify proof tests on real Postgres
+- [ ] `pnpm --filter @aura/db db:check-drift` exits 0
+
+### Task 2 — Secrets & environment config
+
+- [ ] Update `packages/config/src/index.ts` and `index.test.ts`
+- [ ] Update `.env.example` and `apps/api/src/app.test.ts`
+- [ ] Verify `@aura/config` tests pass
+
+### Task 3 — Encrypted outbox, relay & email worker
+
+- [ ] `packages/queue/src/sealed-payload.ts` + tests
+- [ ] `packages/email-templates/src/auth.ts` + tests
+- [ ] Logger redaction + query-string stripping in `pinoHttp` and `error-handler.ts` + tests
+- [ ] Worker outbox relay (`FOR UPDATE SKIP LOCKED`), `SmtpEmailSender`, `ResendEmailSender` + integration tests
+
+### Task 4 — Customer auth API
+
+- [ ] `AuthEmailEvent` & auth error codes in `@aura/contracts`
+- [ ] `customer-auth.ts`, `auth-email.ts`, `password.ts`, `mount-auth.ts`
+- [ ] `origin-check.ts`, `rate-limit.ts`, `require-customer.ts`, `/me` module
+- [ ] Wire into `app.ts` (before `express.json()`, clean `X-CSRF-Token` from CORS) & OpenAPI `/me`
+- [ ] Integration tests pass
+
+### Task 5 — Admin login, MFA, audit helper & CLI
+
+- [ ] `staff-auth.ts`, `totp-guard.ts`, `audit.service.ts`, `staff-account.service.ts`
+- [ ] `admin:create` and `admin:reset-mfa` CLI scripts
+- [ ] Integration tests pass (including replay on enrolment & fail-closed `mfaVerifiedAt`)
+
+### Task 6 — Admin route protection
+
+- [ ] `require-staff.ts` & `createAdminRouter` + `GET /admin/me` + OpenAPI
+- [ ] Integration tests pass
+
+### Task 7 — Admin account management & audit log API
+
+- [ ] `packages/contracts/src/staff/index.ts` + OpenAPI
+- [ ] `staff` & `audit` routes/controllers/services/repositories
+- [ ] Integration tests pass (concurrency, rollback, secret redaction)
+
+### Task 8 — Storefront auth screens
+
+- [ ] `packages/ui` (`TextField`, `FormMessage`), `packages/api-client/src/auth-error.ts` + tests
+- [ ] Storefront `(auth)` pages + `/account` page
+- [ ] Browser verification + lint/typecheck/build pass
+
+### Task 9 — Admin login & MFA screens
+
+- [ ] `StaffGuard`, `useStepUp`, `(auth)` pages + home page
+- [ ] Browser verification + lint/typecheck/build pass
+
+### Task 10 — CI, docs & phase report
+
+- [ ] Map every design section 3 row to passing tests
+- [ ] Dual test DBs in `.github/workflows/ci.yml`
+- [ ] Update `AGENTS.md` + docs per design Section 10 + `docs/PROGRESS.md`
+- [ ] Full check: `format:check && lint && typecheck && test && build && audit`
+- [ ] Phase 2 completion report
