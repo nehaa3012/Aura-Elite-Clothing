@@ -27,6 +27,7 @@ const app = createApp({
   logger,
   customerAuth,
   staffAuth,
+  adminDeps: { env, prisma, redis, logger, staffAuth },
   healthChecks: {
     pingDatabase: async () => {
       await pingDatabase(prisma);

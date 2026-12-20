@@ -6,6 +6,7 @@ import type { ApiEnv } from "@aura/config";
 import { stripQuery, type Logger } from "@aura/logger";
 import { createErrorHandler, notFoundHandler } from "./middleware/error-handler.js";
 import { getRequestId, requestIdMiddleware } from "./middleware/request-id.js";
+import { createAdminRouter } from "./modules/admin/admin-router.js";
 import {
   CUSTOMER_ALLOWED_ROUTES,
   CUSTOMER_AUTH_BASE_PATH,
@@ -19,6 +20,7 @@ import {
 } from "./modules/auth/staff-auth.js";
 import { createHealthRouter, type HealthCheckDeps } from "./modules/health/health.routes.js";
 import { createMeRouter } from "./modules/me/me.routes.js";
+import type { StaffServiceDeps } from "./modules/staff/staff-account.service.js";
 
 export interface CreateAppOptions {
   env: ApiEnv;
@@ -26,6 +28,7 @@ export interface CreateAppOptions {
   healthChecks: HealthCheckDeps;
   customerAuth?: CustomerAuth;
   staffAuth?: StaffAuth;
+  adminDeps?: StaffServiceDeps;
 }
 
 export function createApp({
@@ -34,6 +37,7 @@ export function createApp({
   healthChecks,
   customerAuth,
   staffAuth,
+  adminDeps,
 }: CreateAppOptions): Express {
   const app = express();
   app.disable("x-powered-by");
@@ -104,6 +108,9 @@ export function createApp({
   v1Router.use("/health", createHealthRouter(healthChecks, logger));
   if (customerAuth) {
     v1Router.use("/me", createMeRouter(customerAuth));
+  }
+  if (adminDeps) {
+    v1Router.use("/admin", createAdminRouter(adminDeps));
   }
 
   app.use("/api/v1", v1Router);
