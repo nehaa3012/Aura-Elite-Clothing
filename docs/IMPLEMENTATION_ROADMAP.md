@@ -36,10 +36,10 @@ flowchart LR
 - **Verify Dependency Matrix:** Smoke-test Node 26 + Next 16 + Tailwind 4 + Express 5 + Prisma 7 + BullMQ 6 + Zod 4 + Argon2id + OpenAPI generator together.
 - **Exit Criteria:** `pnpm infra:up && pnpm dev` boots all apps cleanly; `pnpm lint && pnpm typecheck && pnpm build && pnpm test` pass; `/health/ready` returns `200` (and `503` when DB/Redis stopped); ESLint blocks frontend imports of `packages/db`.
 
-### Phase 2 — Authentication, Sessions & RBAC _(~4–6 days)_
+### Phase 2 — Authentication, Sessions & Admin Access _(Complete — ADR-011, ADR-012)_
 
-- **Scope:** Customer register/login/logout/refresh/verify/reset, opaque hashed sessions (`aec_cust_sid` & `aec_admin_sid`), CSRF protection, rate limiting, Admin login + TOTP MFA + recovery codes, Roles & Permissions seed, granular auth middleware, audit log helper, Mailpit/Resend email processor via Transactional Outbox; storefront auth screens (register, login, verify, forgot/reset) and admin login + MFA enrolment/recovery screens.
-- **Exit Criteria:** Customers cannot access `/admin/*` or other customers' resources; MFA enforced on privileged staff login; password reset revokes all active sessions; account enumeration prevented on register/forgot-password; Supertest integration suite passes against real Postgres + Redis.
+- **Scope:** Two isolated Better Auth `1.7.31` instances inside `apps/api` (`users`/`sessions`/`accounts`/`verifications` vs `staff_users`/`staff_sessions`/`staff_accounts`/`staff_verifications`/`staff_two_factors`), append-only `audit_logs` trigger, versioned `STAFF_AUTH_SECRET`, encrypted `outbox_events` email relay (`apps/worker`), Redis rate limits & TOTP replay guard, strict `Origin` checks, mandatory MFA + 15m step-up for all admins, `admin:create` / `admin:reset-mfa` CLI scripts, storefront auth & account screens, and admin login/MFA setup/step-up screens.
+- **Exit Criteria:** Customers cannot access `/admin/*` or other customers' resources; MFA enforced on every admin route; password reset revokes all active sessions; account enumeration prevented on sign-up/forgot-password; TOTP replay and concurrent last-admin disable blocked; Vitest + Supertest integration suite passes against real Postgres + Redis.
 
 ### Phase 3 — Catalog, Variants, Media & Inventory _(~1.5–2 weeks)_
 

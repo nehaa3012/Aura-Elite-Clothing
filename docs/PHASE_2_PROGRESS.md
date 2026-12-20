@@ -6,21 +6,21 @@
 
 ## Summary
 
-| #   | Task                                                | Status      | Commit    | Notes                                                       |
-| :-- | :-------------------------------------------------- | :---------- | :-------- | :---------------------------------------------------------- |
-| 0   | Review fixes + Phase 2 docs & tracker               | Done        | `8afc8e1` | Folded review findings into design & plan                   |
-| 1   | Tables, test DB & Better Auth Prisma 7 proof        | Done        | `a91bfcd` | 5/5 proof tests pass, 0 schema drift                        |
-| 2   | Secrets & environment config (`@aura/config`)       | Done        | `817a49a` | Versioned `STAFF_AUTH_SECRET`, `OUTBOX_ENCRYPTION_KEY`      |
-| 3   | Encrypted outbox, relay & email worker              | Done        | `fb6b23c` | AES-256-GCM + HKDF, `error-handler.ts` redaction            |
-| 4   | Customer auth API, `/me`, rate limit & origin check | Done        | `cbb046b` | `aec_cust`, `SameSite=Lax`, OpenAPI `/me`                   |
-| 5   | Admin login, mandatory MFA, audit helper & CLI      | Done        | `19e7e13` | `aec_admin`, TOTP replay guard, fail-closed `mfaVerifiedAt` |
-| 6   | Admin route protection (`createAdminRouter`)        | Done        | `b99c33c` | `requireStaff`, `requireRecentMfa`, `/admin/me`             |
-| 7   | Admin account management & audit log API            | Done        | `8d14ec6` | `FOR UPDATE` last-admin check, cursor pagination            |
-| 8   | Storefront auth screens                             | Done        | Commit 9  | Login, register, verify, forgot/reset, account              |
-| 9   | Admin login & MFA screens                           | Done        | Commit 10 | Login, MFA, setup QR, backup codes, step-up dialog          |
-| 10  | CI, docs & full verification report                 | In progress | —         | Dual test DBs in CI, update ADR-governed docs               |
+| #   | Task                                                | Status | Commit    | Notes                                                       |
+| :-- | :-------------------------------------------------- | :----- | :-------- | :---------------------------------------------------------- |
+| 0   | Review fixes + Phase 2 docs & tracker               | Done   | `8afc8e1` | Folded review findings into design & plan                   |
+| 1   | Tables, test DB & Better Auth Prisma 7 proof        | Done   | `a91bfcd` | 5/5 proof tests pass, 0 schema drift                        |
+| 2   | Secrets & environment config (`@aura/config`)       | Done   | `817a49a` | Versioned `STAFF_AUTH_SECRET`, `OUTBOX_ENCRYPTION_KEY`      |
+| 3   | Encrypted outbox, relay & email worker              | Done   | `fb6b23c` | AES-256-GCM + HKDF, `error-handler.ts` redaction            |
+| 4   | Customer auth API, `/me`, rate limit & origin check | Done   | `cbb046b` | `aec_cust`, `SameSite=Lax`, OpenAPI `/me`                   |
+| 5   | Admin login, mandatory MFA, audit helper & CLI      | Done   | `19e7e13` | `aec_admin`, TOTP replay guard, fail-closed `mfaVerifiedAt` |
+| 6   | Admin route protection (`createAdminRouter`)        | Done   | `b99c33c` | `requireStaff`, `requireRecentMfa`, `/admin/me`             |
+| 7   | Admin account management & audit log API            | Done   | `8d14ec6` | `FOR UPDATE` last-admin check, cursor pagination            |
+| 8   | Storefront auth screens                             | Done   | `b40f037` | Login, register, verify, forgot/reset, account              |
+| 9   | Admin login & MFA screens                           | Done   | `bada2fb` | Login, MFA, setup QR, backup codes, step-up dialog          |
+| 10  | CI, docs & full verification report                 | Done   | Commit 11 | Dual test DBs in CI, ADR-governed docs, full suite green    |
 
-**Completed:** 9 / 10 tasks (90%)
+**Completed:** 10 / 10 tasks (100%)
 
 ## Review Issues Folded Into Plan
 
@@ -100,8 +100,8 @@
 
 ### Task 10 — CI, docs & phase report
 
-- [ ] Map every design section 3 row to passing tests
-- [ ] Dual test DBs in `.github/workflows/ci.yml`
-- [ ] Update `AGENTS.md` + docs per design Section 10 + `docs/PROGRESS.md`
-- [ ] Full check: `format:check && lint && typecheck && test && build && audit`
-- [ ] Phase 2 completion report
+- [x] Map every design section 3 row to passing tests
+- [x] Dual test DBs in `.github/workflows/ci.yml`
+- [x] Update `AGENTS.md` + docs per design Section 10 + `docs/PROGRESS.md`
+- [x] Full check: `format:check && lint && typecheck && test && build && audit`
+- [x] Phase 2 completion report

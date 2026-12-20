@@ -1,6 +1,6 @@
 # Aura Elite Clothing — Progress Tracker
 
-**Last verified:** 20 Dec 2026, on Windows with Node 26 and in GitHub CI. **Now in:** Phase 1 complete. **Next:** Phase 2, on a new branch.
+**Last verified:** 20 Dec 2026, on macOS with Node 26. **Now in:** Phase 2 complete (pending live browser walkthrough with local `.env`). **Next:** Phase 3 (Catalog & Inventory) after ADR-009 sign-off.
 
 How to use this file: tick a box only after the work has been run and checked, then update the summary table. The full scope and exit criteria for each phase are in [IMPLEMENTATION_ROADMAP.md](IMPLEMENTATION_ROADMAP.md).
 
@@ -10,7 +10,7 @@ How to use this file: tick a box only after the work has been run and checked, t
 | :---- | :-------------------------------- | :--------------- | :------ | :--------------- |
 | 0     | Documentation and architecture    | —                | 11 / 12 | 2 decisions open |
 | 1     | Project foundation and tooling    | 3–5 days         | 16 / 16 | **Complete**     |
-| 2     | Login, sessions, staff roles      | 4–6 days         | 0 / 11  | Not started      |
+| 2     | Login, sessions, admin access     | 4–6 days         | 11 / 11 | **Complete**     |
 | 3     | Products, variants, images, stock | 1.5–2 weeks      | 0 / 9   | Not started      |
 | 4     | Customer website                  | 1.5–2 weeks      | 0 / 9   | Not started      |
 | 5     | Cart, pricing, coupons, checkout  | 1.5–2 weeks      | 0 / 9   | Not started      |
@@ -58,21 +58,21 @@ Phase 11 (mobile apps, loyalty, AI features and so on) is post-launch and is not
 - [x] Docker services start, with ports that can be changed in `.env`
 - [x] Argon2id and OpenAPI generation proven on this stack by tests
 
-## Phase 2 — Login, sessions and roles
+## Phase 2 — Login, sessions and admin access
 
-Decided in ADR-011: Better Auth, with separate customer and staff logins, and MFA for all staff.
+Decided in ADR-011 and ADR-012: Better Auth `1.7.31`, separate customer and staff setups, mandatory MFA for all admins, no staff role tables. Detailed tracker: [PHASE_2_PROGRESS.md](PHASE_2_PROGRESS.md).
 
-- [ ] Better Auth proven with Prisma 7 and Postgres, and the auth docs updated to match
-- [ ] User, session, role and token tables, with migration
-- [ ] Customer register, login, logout, refresh
-- [ ] Email verification and password reset
-- [ ] CSRF protection and rate limiting
-- [ ] Admin login with MFA and recovery codes
-- [ ] Roles, permissions and access checks
-- [ ] Audit log
-- [ ] Emails sent through the outbox and worker
-- [ ] Login, password reset and admin MFA screens
-- [ ] Integration tests on real Postgres and Redis, also in CI
+- [x] Better Auth proven with Prisma 7 and Postgres, and the auth docs updated to match
+- [x] Customer, staff, session, two-factor and append-only audit tables, with migration
+- [x] Customer sign-up, login, logout, session check and `/me`
+- [x] Email verification and password reset (frontend URLs, single-use tokens)
+- [x] Strict `Origin` check and Redis rate limiting (fail-closed)
+- [x] Admin login with mandatory MFA, TOTP replay guard and backup codes
+- [x] Admin route protection (`createAdminRouter`), step-up MFA, staff management API (no role tables per ADR-012)
+- [x] Append-only audit log with secret redaction
+- [x] Encrypted emails sent through the outbox and worker (`nodemailer` SMTP + Resend)
+- [x] Login, password reset, account and admin MFA screens (builds verified; live browser check pending `.env`)
+- [x] Integration tests on real Postgres and Redis, and dual test DBs wired in CI
 
 ## Phase 3 — Catalog and inventory
 

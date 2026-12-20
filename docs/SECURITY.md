@@ -25,19 +25,27 @@ Target baseline: **OWASP ASVS Level 2** for authentication, session management, 
 
 ## 3. Authentication, Sessions & CSRF
 
-1. **Password Hashing:** Argon2id (OWASP recommended parameters, e.g., `m=19456 KiB, t=2, p=1` tuned during Phase 1 load check for ~100–250ms latency).
-2. **Opaque Hashed Sessions:**
-   - 256-bit CSPRNG token returned only in cookie; PostgreSQL stores `SHA-256(token)`.
-   - Customer cookie: `aec_cust_sid` (`HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/`, 14-day sliding / 30-day max).
-   - Admin cookie: `aec_admin_sid` (`HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/`, 12-hour max, requires MFA verification for privileged roles).
-   - Password change/reset immediately revokes all active sessions for that user.
-3. **Admin MFA & Step-Up Authentication:**
-   - TOTP MFA (`RFC 6238`) with encrypted secret at rest (`AES-256-GCM` using KMS/env master key) + single-use hashed recovery codes.
-   - Required for `SUPER_ADMIN`, `FINANCE_MANAGER`, `STORE_MANAGER` (recommended for all staff).
-   - High-risk actions (`refunds:approve`, `staff:manage`, `settings:manage`) enforce recent MFA verification (< 15 min) or step-up prompt.
-4. **CSRF Protection:**
-   - Double-submit signed token OR custom header (`X-CSRF-Token` verified against session-bound CSRF token) + strict `Origin`/`Referer` allowlist check on all cookie-authenticated `POST/PUT/PATCH/DELETE` requests.
-   - Webhook endpoints exempt from CSRF (authenticated strictly via HMAC signature).
+Governed by ADR-011 and ADR-012 (Better Auth `1.7.31`, two separate instances inside `apps/api`).
+
+1. **Password Hashing:** Argon2id (`m=19456 KiB, t=2, p=1`), length `10–128` characters. No password lockout (prevents denial-of-service account lockouts); MFA enforces Better Auth's 10-failure lockout.
+2. **Separate Customer & Staff Sessions (Signed Cookies):**
+   - Session tokens are stored unhashed in PostgreSQL (`sessions`, `staff_sessions`) and sent only inside HMAC-signed, host-only `HttpOnly` cookies (`Secure` outside local dev; no wildcard `Domain=.auraelite.in`). The `bearer` plugin remains disabled.
+   - Customer: `/api/v1/auth/*`, prefix `aec_cust`, `CUSTOMER_AUTH_SECRET`, `SameSite=Lax`, 14-day sliding (`updateAge: 1d`).
+   - Staff: `/api/v1/admin/auth/*`, prefix `aec_admin`, versioned `STAFF_AUTH_SECRET` (`2:<new>,1:<old>`), `SameSite=Strict`, 12-hour fixed (not extended by use).
+   - **Rotation note:** Adding a new version to `STAFF_AUTH_SECRET` logs all admins out while keeping enrolled MFA secrets decryptable. Never remove an old version until every admin enrolled under it has re-enrolled.
+   - **Parent domain requirement:** Production storefront, admin, and API must share one parent domain (e.g., `admin.auraelite.in` and `api.auraelite.in`) so `SameSite=Strict` cookies are sent on `credentials: "include"` requests.
+   - Password reset revokes all active sessions for that account.
+   - Only explicitly allowlisted Better Auth routes are reachable; all other routes return `404`.
+3. **Admin MFA & Step-Up Authentication (All Staff):**
+   - Two account types only (`customer` and `admin`); no staff role/permission tables (ADR-012).
+   - Every `/api/v1/admin/*` route outside `/admin/auth/*` requires an `ACTIVE` staff session with `twoFactorEnabled = true` and `mfaVerifiedAt` stamped. Staff without MFA receive `403 MFA_ENROLMENT_REQUIRED`.
+   - TOTP replay guard claims each code atomically in Redis (`SET NX EX 90`) on enrolment, login, and step-up. Disabling MFA is blocked; `"trust this device"` is disabled; another admin or `pnpm admin:reset-mfa --email <email>` can reset MFA (audited + emailed).
+   - High-risk writes (staff changes, MFA reset, future refunds/settings) require `mfaVerifiedAt` within the last **15 minutes** (`401 MFA_STEP_UP_REQUIRED`).
+4. **CSRF Protection & Rate Limiting:**
+   - Strict exact `Origin` check (`STOREFRONT_URL` for customer, `ADMIN_URL` for admin) on all cookie-authenticated `POST`, `PUT`, `PATCH`, and `DELETE` routes (`403 CSRF_INVALID`). Separate CSRF token endpoints are not used.
+   - Redis rate limits: `5 req/min` per IP + email on auth writes, `30 req/min` per IP overall, `5 req/min` per staff ID on MFA verify, `180 req/min` per staff session on `/admin/*`. If Redis is unavailable, auth and admin checks **fail closed** (`503 PROVIDER_UNAVAILABLE`).
+   - `TRUST_PROXY_HOPS` must match the real reverse-proxy topology so spoofed `X-Forwarded-For` headers cannot bypass rate limits.
+   - Webhook endpoints are exempt from origin/CSRF checks (authenticated via raw-body HMAC signature).
 
 ---
 

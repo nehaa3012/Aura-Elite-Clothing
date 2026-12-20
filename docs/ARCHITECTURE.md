@@ -86,18 +86,20 @@ apps/worker      ──► packages/db, packages/domain, packages/contracts, pac
 
 ---
 
-## 3. Authentication Flow (Hashed Opaque Sessions)
+## 3. Authentication Flow (Better Auth — Separate Customer & Staff Instances)
 
-Customer and Admin sessions use **separate cookie names, tables/scopes, lifetimes, and MFA enforcement**. Session tokens are cryptographically random (32 bytes); only their SHA-256 hash is stored in PostgreSQL.
+Customer and Admin authentication run as **two isolated Better Auth `1.7.31` instances** inside `apps/api`, with separate database tables, cookie prefixes (`aec_cust` vs `aec_admin`), secrets (`CUSTOMER_AUTH_SECRET` vs versioned `STAFF_AUTH_SECRET`), lifetimes, and origins (ADR-011, ADR-012). Session tokens are stored unhashed in PostgreSQL and protected by HMAC-signed host-only `HttpOnly` cookies.
+
+Auth emails are written as AES-256-GCM encrypted `outbox_events` rows (`OUTBOX_ENCRYPTION_KEY`, bound to `eventId` via AAD) and delivered **at least once** by `apps/worker` (`FOR UPDATE SKIP LOCKED`, cleared payload after `PUBLISHED` or `FAILED`). Resend deduplicates by `Idempotency-Key`; SMTP can send twice if the worker crashes after sending and before committing `PUBLISHED`.
 
 ```mermaid
 sequenceDiagram
     participant C as Client (Storefront / Admin)
-    participant A as API (Auth Module)
-    participant D as PostgreSQL (users / sessions)
-    participant R as Redis (Rate Limit)
+    participant A as API (Better Auth + Middleware)
+    participant D as PostgreSQL (users / staff_* / outbox_events)
+    participant R as Redis (Rate Limit / TOTP Guard)
 
-    C->>A: POST /api/v1/auth/login or /api/v1/admin/auth/login (email, password, CSRF hdr)
+    C->>A: POST /api/v1/auth/sign-in/email or /api/v1/admin/auth/sign-in/email (Origin hdr)
     A->>R: Check IP + email rate limit
     R-->>A: Allowed
     A->>D: Find user by normalized email

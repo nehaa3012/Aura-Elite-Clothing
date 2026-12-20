@@ -40,7 +40,7 @@
 
 ## 3. Standard Error Codes
 
-`VALIDATION_ERROR (400)`, `UNAUTHENTICATED (401)`, `MFA_REQUIRED (401)`, `FORBIDDEN (403)`, `CSRF_INVALID (403)`, `NOT_FOUND (404)`, `CONFLICT (409)`, `PRICE_CHANGED (409)`, `INSUFFICIENT_STOCK (409)`, `INVALID_STATE_TRANSITION (409)`, `IDEMPOTENCY_KEY_CONFLICT (409)`, `COUPON_INVALID (422)`, `RETURN_WINDOW_EXPIRED (422)`, `RATE_LIMITED (429)`, `PROVIDER_UNAVAILABLE (502/503)`, `INTERNAL_ERROR (500)`.
+`VALIDATION_ERROR (400)`, `UNAUTHENTICATED (401)`, `INVALID_CREDENTIALS (401)`, `EMAIL_NOT_VERIFIED (403)`, `INVALID_TOKEN (400)`, `INVALID_MFA_CODE (401)`, `MFA_CODE_REUSED (401)`, `MFA_ENROLMENT_REQUIRED (403)`, `MFA_STEP_UP_REQUIRED (401)`, `FORBIDDEN (403)`, `CSRF_INVALID (403)`, `NOT_FOUND (404)`, `CONFLICT (409)`, `PRICE_CHANGED (409)`, `INSUFFICIENT_STOCK (409)`, `INVALID_STATE_TRANSITION (409)`, `IDEMPOTENCY_KEY_CONFLICT (409)`, `COUPON_INVALID (422)`, `RETURN_WINDOW_EXPIRED (422)`, `RATE_LIMITED (429)`, `PROVIDER_UNAVAILABLE (502/503)`, `INTERNAL_ERROR (500)`.
 
 ---
 
@@ -48,31 +48,36 @@
 
 > Auth levels: `Public` (no auth), `GuestOrCust` (guest cookie or customer session), `Customer` (authenticated customer), `Staff(perm)` (authenticated admin session + MFA for privileged actions + granular permission).
 
-### 4.1 Authentication & Profile
+### 4.1 Authentication, Profile & Admin Access _(Implemented Phase 2 — ADR-011, ADR-012)_
 
-| Method         | Path                             | Auth               | Idempotent | Summary                                                                                                                                                 |
-| :------------- | :------------------------------- | :----------------- | :--------- | :------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `POST`         | `/auth/register`                 | Public             | No         | Register customer account (enumeration-safe response on duplicate)                                                                                      |
-| `POST`         | `/auth/login`                    | Public             | No         | Customer login (Argon2id + sets `aec_cust_sid` cookie + merges guest cart)                                                                              |
-| `POST`         | `/auth/logout`                   | Customer           | Yes        | Revoke active customer session & clear cookie                                                                                                           |
-| `POST`         | `/auth/refresh`                  | Customer           | Yes        | Rotate active session token & extend sliding expiry                                                                                                     |
-| `POST`         | `/auth/forgot-password`          | Public             | Yes        | Always returns `202` (prevents account enumeration); enqueues email                                                                                     |
-| `POST`         | `/auth/reset-password`           | Public             | No         | Validate single-use token, update hash, revoke all sessions                                                                                             |
-| `POST`         | `/auth/verify-email`             | Public             | Yes        | Consume verification token                                                                                                                              |
-| `GET`          | `/auth/csrf`                     | Public             | Yes        | Issue the `X-CSRF-Token` value: bound to the customer session, or to a signed pre-login cookie. Reissued after login                                    |
-| `POST`         | `/admin/auth/login`              | Public             | No         | Staff login (returns `MFA_REQUIRED` challenge if MFA enabled; privileged staff without MFA get `details.enrolmentRequired` and can only call MFA setup) |
-| `GET`          | `/admin/auth/csrf`               | Public             | Yes        | Same as `/auth/csrf`, for the admin session                                                                                                             |
-| `POST`         | `/admin/auth/mfa/verify`         | Challenge          | No         | Verify TOTP code or single-use recovery code and issue `aec_admin_sid` cookie                                                                           |
-| `POST`         | `/admin/auth/mfa/setup`          | Staff or Challenge | No         | Start MFA enrolment; returns the TOTP secret and `otpauth://` URI. Replacing an existing factor needs step-up MFA                                       |
-| `POST`         | `/admin/auth/mfa/setup/confirm`  | Staff or Challenge | No         | Confirm the first TOTP code, enable MFA, return recovery codes once                                                                                     |
-| `POST`         | `/admin/auth/mfa/recovery-codes` | Staff (step-up)    | No         | Replace all recovery codes; returns the new set once                                                                                                    |
-| `POST`         | `/admin/auth/logout`             | Staff              | Yes        | Revoke staff session                                                                                                                                    |
-| `GET`          | `/me`                            | Customer           | Yes        | Profile + address summary                                                                                                                               |
-| `PATCH`        | `/me`                            | Customer           | Yes        | Update profile details & marketing opt-in                                                                                                               |
-| `GET/POST`     | `/me/addresses`                  | Customer           | Yes/No     | List / create saved addresses                                                                                                                           |
-| `PATCH/DELETE` | `/me/addresses/:id`              | Customer (Owner)   | Yes        | Update / delete saved address                                                                                                                           |
-| `POST`         | `/me/privacy/consent`            | GuestOrCust        | No         | Record DPDP consent choice                                                                                                                              |
-| `POST`         | `/me/privacy/erasure-request`    | Customer           | Yes        | Request DPDP data export/deletion                                                                                                                       |
+> **Note for `curl` and scripts:** Every cookie-authenticated `POST`, `PUT`, `PATCH`, and `DELETE` route checks the exact `Origin` header (`STOREFRONT_URL` for customer, `ADMIN_URL` for admin). Scripts must send `-H "Origin: http://localhost:3001"` (or `3000`). Any unlisted Better Auth route returns `404`. Separate CSRF token endpoints and `/admin/roles` do not exist.
+
+| Method  | Path                                           | Auth               | Summary                                                                    |
+| :------ | :--------------------------------------------- | :----------------- | :------------------------------------------------------------------------- |
+| `POST`  | `/auth/sign-up/email`                          | Public             | Register customer (enumeration-safe; queues verification email)            |
+| `POST`  | `/auth/sign-in/email`                          | Public             | Customer login (Argon2id + signed `aec_cust` cookie)                       |
+| `POST`  | `/auth/sign-out`                               | Customer           | Revoke active customer session & clear cookie                              |
+| `GET`   | `/auth/get-session`                            | Public             | Current customer session (token stripped from JSON)                        |
+| `POST`  | `/auth/send-verification-email`                | Public             | Resend verification link                                                   |
+| `GET`   | `/auth/verify-email?token=...`                 | Public             | Consume verification token                                                 |
+| `POST`  | `/auth/request-password-reset`                 | Public             | Enumeration-safe password reset email (1h token)                           |
+| `POST`  | `/auth/reset-password`                         | Public             | Single-use reset; revokes all customer sessions                            |
+| `GET`   | `/me`                                          | Customer           | Customer profile (`id`, `name`, `email`; addresses/edit in Phases 4–5)     |
+| `POST`  | `/admin/auth/sign-in/email`                    | Public             | Admin login (`twoFactorRedirect: true` once MFA enrolled)                  |
+| `POST`  | `/admin/auth/sign-out`                         | Staff              | Revoke active admin session                                                |
+| `GET`   | `/admin/auth/get-session`                      | Public             | Current admin session (token stripped from JSON)                           |
+| `POST`  | `/admin/auth/request-password-reset`           | Public             | Enumeration-safe admin reset email (1h token)                              |
+| `POST`  | `/admin/auth/reset-password`                   | Public             | Consume 24h invite or 1h reset token; creates `staff_accounts` on invite   |
+| `POST`  | `/admin/auth/two-factor/enable`                | Staff (unenrolled) | Start TOTP enrolment (blocked if already enabled)                          |
+| `POST`  | `/admin/auth/two-factor/verify-totp`           | Staff / Challenge  | Verify TOTP (Redis replay guard, stamps `mfa_verified_at`)                 |
+| `POST`  | `/admin/auth/two-factor/verify-backup-code`    | Staff / Challenge  | Verify single-use backup code (stamps `mfa_verified_at`)                   |
+| `POST`  | `/admin/auth/two-factor/generate-backup-codes` | Staff (step-up)    | Regenerate backup codes (`mfaVerifiedAt` < 15m)                            |
+| `GET`   | `/admin/me`                                    | Admin + MFA        | Authenticated admin profile (`id`, `name`, `email`)                        |
+| `GET`   | `/admin/staff`                                 | Admin + MFA        | List all admin accounts with status & MFA enabled flag                     |
+| `POST`  | `/admin/staff`                                 | Admin (step-up)    | Create admin account & queue 24h set-password invite email                 |
+| `PATCH` | `/admin/staff/:id`                             | Admin (step-up)    | Update name/status (revokes sessions on disable; blocks last active admin) |
+| `POST`  | `/admin/staff/:id/reset-mfa`                   | Admin (step-up)    | Reset admin MFA, revoke sessions & queue notification email                |
+| `GET`   | `/admin/audit-logs`                            | Admin + MFA        | Cursor-paginated audit logs (`?cursor&limit<=100&actorId&entityType`)      |
 
 ### 4.2 Public Catalog, Search & CMS
 

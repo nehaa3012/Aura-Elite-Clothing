@@ -55,18 +55,18 @@ async function resolveStaffIdForMfa(ctx: {
       findVerificationValue: (id: string) => Promise<{ value: string; expiresAt: Date } | null>;
     };
   };
-  getSignedCookie: (name: string, secret: string) => Promise<string | null>;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  [key: string]: any;
+  getSignedCookie: (name: string, secret: string) => Promise<string | false | null>;
 }): Promise<string | null> {
-  const session = await getSessionFromCtx(ctx as Parameters<typeof getSessionFromCtx>[0]);
+  const session = await getSessionFromCtx(
+    ctx as unknown as Parameters<typeof getSessionFromCtx>[0],
+  );
   if (session?.user?.id) {
     return session.user.id;
   }
 
   const twoFactorCookie = ctx.context.createAuthCookie("two_factor");
   const signedCookie = await ctx.getSignedCookie(twoFactorCookie.name, ctx.context.secret);
-  if (!signedCookie) return null;
+  if (typeof signedCookie !== "string" || !signedCookie) return null;
 
   const verification = await ctx.context.internalAdapter.findVerificationValue(signedCookie);
   if (!verification || new Date(verification.expiresAt).getTime() <= Date.now()) {
