@@ -9,9 +9,9 @@
 | #   | Task                                                | Status      | Commit    | Notes                                                       |
 | :-- | :-------------------------------------------------- | :---------- | :-------- | :---------------------------------------------------------- |
 | 0   | Review fixes + Phase 2 docs & tracker               | Done        | `8afc8e1` | Folded review findings into design & plan                   |
-| 1   | Tables, test DB & Better Auth Prisma 7 proof        | Done        | Commit 2  | 5/5 proof tests pass, 0 schema drift                        |
-| 2   | Secrets & environment config (`@aura/config`)       | In progress | —         | Versioned `STAFF_AUTH_SECRET`, `OUTBOX_ENCRYPTION_KEY`      |
-| 3   | Encrypted outbox, relay & email worker              | Not started | —         | AES-256-GCM + HKDF, `error-handler.ts` redaction            |
+| 1   | Tables, test DB & Better Auth Prisma 7 proof        | Done        | `a91bfcd` | 5/5 proof tests pass, 0 schema drift                        |
+| 2   | Secrets & environment config (`@aura/config`)       | Done        | Commit 3  | Versioned `STAFF_AUTH_SECRET`, `OUTBOX_ENCRYPTION_KEY`      |
+| 3   | Encrypted outbox, relay & email worker              | In progress | —         | AES-256-GCM + HKDF, `error-handler.ts` redaction            |
 | 4   | Customer auth API, `/me`, rate limit & origin check | Not started | —         | `aec_cust`, `SameSite=Lax`, OpenAPI `/me`                   |
 | 5   | Admin login, mandatory MFA, audit helper & CLI      | Not started | —         | `aec_admin`, TOTP replay guard, fail-closed `mfaVerifiedAt` |
 | 6   | Admin route protection (`createAdminRouter`)        | Not started | —         | `requireStaff`, `requireRecentMfa`, `/admin/me`             |
@@ -20,7 +20,7 @@
 | 9   | Admin login & MFA screens                           | Not started | —         | Login, MFA, setup QR, backup codes, step-up dialog          |
 | 10  | CI, docs & full verification report                 | Not started | —         | Dual test DBs in CI, update ADR-governed docs               |
 
-**Completed:** 1 / 10 tasks (10%)
+**Completed:** 2 / 10 tasks (20%)
 
 ## Review Issues Folded Into Plan
 
@@ -51,9 +51,9 @@
 
 ### Task 2 — Secrets & environment config
 
-- [ ] Update `packages/config/src/index.ts` and `index.test.ts`
-- [ ] Update `.env.example` and `apps/api/src/app.test.ts`
-- [ ] Verify `@aura/config` tests pass
+- [x] Update `packages/config/src/index.ts` and `index.test.ts`
+- [x] Update `.env.example` and `apps/api/src/app.test.ts`
+- [x] Verify `@aura/config` tests pass
 
 ### Task 3 — Encrypted outbox, relay & email worker
 

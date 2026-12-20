@@ -1,13 +1,23 @@
 import { describe, expect, it } from "vitest";
 import { loadApiEnv, loadWorkerEnv } from "./index.js";
 
-const validBase = {
+const validApiBase = {
   DATABASE_URL: "postgresql://aura:aura@localhost:5432/aura_elite",
   REDIS_URL: "redis://localhost:6379",
-  AUTH_SECRET: "a".repeat(32),
-  SESSION_SECRET: "b".repeat(32),
-  MFA_ENCRYPTION_KEY: "c".repeat(32),
+  CUSTOMER_AUTH_SECRET: "a".repeat(32),
+  STAFF_AUTH_SECRET: `1:${"b".repeat(32)}`,
+  OUTBOX_ENCRYPTION_KEY: "c".repeat(32),
   REVALIDATION_SECRET: "d".repeat(32),
+};
+
+const validWorkerBase = {
+  DATABASE_URL: "postgresql://aura:aura@localhost:5432/aura_elite",
+  REDIS_URL: "redis://localhost:6379",
+  OUTBOX_ENCRYPTION_KEY: "c".repeat(32),
+  EMAIL_PROVIDER: "smtp",
+  SMTP_HOST: "localhost",
+  SMTP_PORT: "1025",
+  EMAIL_FROM: "Aura Elite Clothing <no-reply@auraelite.local>",
 };
 
 const providerCredentials = {
@@ -25,23 +35,24 @@ const providerCredentials = {
 
 describe("env validation", () => {
   it("allows mock adapters in development/test", () => {
-    const env = loadApiEnv({ ...validBase, NODE_ENV: "development", PAYMENT_PROVIDER: "mock" });
+    const env = loadApiEnv({ ...validApiBase, NODE_ENV: "development", PAYMENT_PROVIDER: "mock" });
     expect(env.PAYMENT_PROVIDER).toBe("mock");
+    expect(env.TRUST_PROXY_HOPS).toBe(0);
   });
 
   it("crashes if mock payment or shipping adapters are enabled in production", () => {
     expect(() =>
-      loadApiEnv({ ...validBase, NODE_ENV: "production", PAYMENT_PROVIDER: "mock" }),
+      loadApiEnv({ ...validApiBase, NODE_ENV: "production", PAYMENT_PROVIDER: "mock" }),
     ).toThrow(/Mock payment adapter is forbidden/);
 
     expect(() =>
-      loadWorkerEnv({ ...validBase, NODE_ENV: "production", SHIPPING_PROVIDER: "mock" }),
+      loadWorkerEnv({ ...validWorkerBase, NODE_ENV: "production", SHIPPING_PROVIDER: "mock" }),
     ).toThrow(/Mock shipping adapter is forbidden/);
   });
 
   it("allows production config with real provider selections", () => {
     const env = loadApiEnv({
-      ...validBase,
+      ...validApiBase,
       NODE_ENV: "production",
       ...providerCredentials,
     });
@@ -58,28 +69,95 @@ describe("env validation", () => {
       "SHIPROCKET_WEBHOOK_TOKEN",
       "RESEND_API_KEY",
     ]) {
-      expect(() => loadApiEnv({ ...validBase, ...providerCredentials, [key]: "" })).toThrow(
+      expect(() => loadApiEnv({ ...validApiBase, ...providerCredentials, [key]: "" })).toThrow(
         `${key} is required`,
       );
     }
-    expect(() => loadWorkerEnv({ ...validBase, PAYMENT_PROVIDER: "razorpay" })).toThrow(
+    expect(() => loadWorkerEnv({ ...validWorkerBase, PAYMENT_PROVIDER: "razorpay" })).toThrow(
       "RAZORPAY_KEY_ID is required",
     );
+    expect(() =>
+      loadWorkerEnv({ ...validWorkerBase, EMAIL_PROVIDER: "smtp", SMTP_HOST: "" }),
+    ).toThrow("SMTP_HOST is required");
   });
 
-  it("rejects .env.example sample secrets outside local development", () => {
-    const sample = { AUTH_SECRET: "local-dev-auth-secret-change-me-32chars-minimum" };
-    const deployed = { ...validBase, ...providerCredentials, ...sample };
-    expect(() => loadApiEnv({ ...deployed, NODE_ENV: "production" })).toThrow(/sample value/);
-    expect(() => loadApiEnv({ ...deployed, NODE_ENV: "staging" })).toThrow(/sample value/);
+  it("parses versioned STAFF_AUTH_SECRET newest first and rejects invalid formats", () => {
+    const oldVal = "x".repeat(32);
+    const newVal = "y".repeat(32);
+    const env = loadApiEnv({
+      ...validApiBase,
+      STAFF_AUTH_SECRET: `1:${oldVal},2:${newVal}`,
+    });
+    expect(env.STAFF_AUTH_SECRET).toEqual([
+      { version: 2, value: newVal },
+      { version: 1, value: oldVal },
+    ]);
+
+    expect(() => loadApiEnv({ ...validApiBase, STAFF_AUTH_SECRET: "z".repeat(32) })).toThrow();
+    expect(() =>
+      loadApiEnv({ ...validApiBase, STAFF_AUTH_SECRET: `1:${oldVal},1:${newVal}` }),
+    ).toThrow(/duplicate|repeated/i);
+    expect(() => loadApiEnv({ ...validApiBase, STAFF_AUTH_SECRET: "1:short" })).toThrow();
+  });
+
+  it("rejects reused values across customer, outbox, and any staff secret version", () => {
+    const shared = "s".repeat(32);
+    expect(() =>
+      loadApiEnv({
+        ...validApiBase,
+        CUSTOMER_AUTH_SECRET: shared,
+        OUTBOX_ENCRYPTION_KEY: shared,
+      }),
+    ).toThrow(/must be different/);
+
+    expect(() =>
+      loadApiEnv({
+        ...validApiBase,
+        CUSTOMER_AUTH_SECRET: shared,
+        STAFF_AUTH_SECRET: `2:${"n".repeat(32)},1:${shared}`,
+      }),
+    ).toThrow(/must be different/);
+
+    expect(() =>
+      loadApiEnv({
+        ...validApiBase,
+        OUTBOX_ENCRYPTION_KEY: shared,
+        STAFF_AUTH_SECRET: `1:${shared}`,
+      }),
+    ).toThrow(/must be different/);
+  });
+
+  it("rejects .env.example sample secrets outside local development, including every staff version", () => {
+    const sampleCust = { CUSTOMER_AUTH_SECRET: "local-dev-customer-auth-secret-change-me-32" };
+    const sampleOutbox = { OUTBOX_ENCRYPTION_KEY: "local-dev-outbox-encryption-key-change-me-32" };
+    const sampleOldStaff = {
+      STAFF_AUTH_SECRET: `2:${"n".repeat(32)},1:local-dev-staff-auth-secret-change-me-32`,
+    };
+
+    for (const sample of [sampleCust, sampleOutbox, sampleOldStaff]) {
+      const deployed = { ...validApiBase, ...providerCredentials, ...sample };
+      expect(() => loadApiEnv({ ...deployed, NODE_ENV: "production" })).toThrow(/sample value/);
+      expect(() => loadApiEnv({ ...deployed, NODE_ENV: "staging" })).toThrow(/sample value/);
+    }
+
     expect(() =>
       loadWorkerEnv({
-        ...validBase,
+        ...validWorkerBase,
+        ...providerCredentials,
+        NODE_ENV: "production",
+        OUTBOX_ENCRYPTION_KEY: "local-dev-outbox-encryption-key-change-me-32",
+      }),
+    ).toThrow(/sample value/);
+
+    expect(() =>
+      loadWorkerEnv({
+        ...validWorkerBase,
         ...providerCredentials,
         NODE_ENV: "production",
         DATABASE_URL: "postgresql://aura:aura_local_dev@db:5432/aura_elite",
       }),
     ).toThrow(/sample value/);
-    expect(loadApiEnv({ ...validBase, ...sample }).NODE_ENV).toBe("development");
+
+    expect(loadApiEnv({ ...validApiBase, ...sampleCust }).NODE_ENV).toBe("development");
   });
 });

@@ -9,9 +9,9 @@ const testEnv = loadApiEnv({
   LOG_LEVEL: "silent",
   DATABASE_URL: "postgresql://aura:aura@localhost:5432/aura_elite",
   REDIS_URL: "redis://localhost:6379",
-  AUTH_SECRET: "a".repeat(32),
-  SESSION_SECRET: "b".repeat(32),
-  MFA_ENCRYPTION_KEY: "c".repeat(32),
+  CUSTOMER_AUTH_SECRET: "a".repeat(32),
+  STAFF_AUTH_SECRET: `1:${"b".repeat(32)}`,
+  OUTBOX_ENCRYPTION_KEY: "c".repeat(32),
   REVALIDATION_SECRET: "d".repeat(32),
 });
 
