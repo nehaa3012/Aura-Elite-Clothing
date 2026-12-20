@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ApiClientError, readAuthError } from "@aura/api-client";
 import { Button, FormMessage, TextField } from "@aura/ui";
 import { adminAuthClient } from "@/lib/auth-client";
@@ -20,6 +20,7 @@ export function useStepUp(): {
   const pendingRef = useRef<PendingRequest | null>(null);
 
   const requestStepUp = useCallback((): Promise<boolean> => {
+    pendingRef.current?.resolve(false);
     setCode("");
     setError(null);
     setOpen(true);
@@ -36,6 +37,15 @@ export function useStepUp(): {
     pendingRef.current = null;
     pending?.resolve(verified);
   }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") close(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, close]);
 
   const handleSubmit = useCallback(
     async (event: FormEvent) => {

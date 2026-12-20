@@ -1,4 +1,4 @@
-import { authEmailEventSchema } from "@aura/contracts";
+import { authEmailEventSchema, type AuthEmailEvent } from "@aura/contracts";
 import type { PrismaClient } from "@aura/db";
 import { renderAuthEmail } from "@aura/email-templates";
 import type { Logger } from "@aura/logger";
@@ -73,8 +73,41 @@ export async function processEmailOutboxJob(
 
   let sensitive: string[] = [];
   try {
-    const decrypted = openPayload<unknown>(payloadObj.sealed, deps.encryptionKey, row.id);
-    const event = authEmailEventSchema.parse(decrypted);
+    let decrypted: unknown;
+    try {
+      decrypted = openPayload<unknown>(payloadObj.sealed, deps.encryptionKey, row.id);
+    } catch {
+      const safeMessage = "Failed to decrypt outbox email payload";
+      await deps.prisma.outboxEvent.updateMany({
+        where: { id: row.id, status: "PROCESSING", attempts: data.attempt },
+        data: {
+          status: "FAILED",
+          payloadJson: {},
+          lockedAt: null,
+          lastError: safeMessage,
+        },
+      });
+      deps.logger.error({ eventId: row.id }, safeMessage);
+      return;
+    }
+
+    const parsed = authEmailEventSchema.safeParse(decrypted);
+    if (!parsed.success) {
+      const safeMessage = "Invalid outbox email payload schema";
+      await deps.prisma.outboxEvent.updateMany({
+        where: { id: row.id, status: "PROCESSING", attempts: data.attempt },
+        data: {
+          status: "FAILED",
+          payloadJson: {},
+          lockedAt: null,
+          lastError: safeMessage,
+        },
+      });
+      deps.logger.error({ eventId: row.id }, safeMessage);
+      return;
+    }
+    const event: AuthEmailEvent = parsed.data;
+
     sensitive = [event.to, "url" in event ? event.url : ""].filter(Boolean);
 
     const message = renderAuthEmail(event);

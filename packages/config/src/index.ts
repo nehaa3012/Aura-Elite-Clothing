@@ -65,6 +65,13 @@ const versionedSecretListSchema = z
       }
 
       const version = Number(rawVersion);
+      if (!Number.isSafeInteger(version)) {
+        ctx.addIssue({
+          code: "custom",
+          message: `Invalid STAFF_AUTH_SECRET version "${rawVersion}". Must be a safe non-negative integer.`,
+        });
+        return z.NEVER;
+      }
       if (seenVersions.has(version)) {
         ctx.addIssue({
           code: "custom",
@@ -170,9 +177,18 @@ export const apiEnvSchema = z
     LOG_LEVEL: logLevelSchema,
     API_PORT: z.coerce.number().int().min(1).max(65535).default(4000),
     TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(10).default(0),
-    STOREFRONT_URL: z.url().default("http://localhost:3000"),
-    ADMIN_URL: z.url().default("http://localhost:3001"),
-    API_URL: z.url().default("http://localhost:4000"),
+    STOREFRONT_URL: z
+      .url()
+      .default("http://localhost:3000")
+      .transform((u) => u.replace(/\/+$/, "")),
+    ADMIN_URL: z
+      .url()
+      .default("http://localhost:3001")
+      .transform((u) => u.replace(/\/+$/, "")),
+    API_URL: z
+      .url()
+      .default("http://localhost:4000")
+      .transform((u) => u.replace(/\/+$/, "")),
     DATABASE_URL: z.string().min(1),
     REDIS_URL: z.string().min(1),
     CUSTOMER_AUTH_SECRET: z.string().min(32),
@@ -210,8 +226,17 @@ export const apiEnvSchema = z
 
     registerSecret("CUSTOMER_AUTH_SECRET", env.CUSTOMER_AUTH_SECRET);
     registerSecret("OUTBOX_ENCRYPTION_KEY", env.OUTBOX_ENCRYPTION_KEY);
+    registerSecret("REVALIDATION_SECRET", env.REVALIDATION_SECRET);
     for (const entry of env.STAFF_AUTH_SECRET) {
       registerSecret(`STAFF_AUTH_SECRET (v${entry.version})`, entry.value);
+    }
+
+    if (env.STOREFRONT_URL === env.ADMIN_URL) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["ADMIN_URL"],
+        message: "ADMIN_URL and STOREFRONT_URL must be different origins.",
+      });
     }
 
     if (env.PAYMENT_PROVIDER === "razorpay") {

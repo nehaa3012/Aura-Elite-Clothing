@@ -123,7 +123,7 @@ export function createStaffAuth(deps: AuthDeps) {
         await enqueueAuthEmail(
           deps,
           {
-            type: "customer.reset-password",
+            type: "staff.reset-password",
             to: user.email,
             name: user.name,
             url,
@@ -389,14 +389,15 @@ export function createStaffAuth(deps: AuthDeps) {
             }
           } else {
             const existing = await getSessionFromCtx(ctx);
-            if (existing?.session?.id) {
-              const updated = await deps.prisma.staffSession.updateMany({
-                where: { id: existing.session.id },
-                data: { mfaVerifiedAt: new Date() },
-              });
-              if (updated.count !== 1) {
-                throw new Error("Expected to stamp mfaVerifiedAt on active staff session");
-              }
+            if (!existing?.session?.id) {
+              throw new Error("Expected a staff session to stamp mfaVerifiedAt");
+            }
+            const updated = await deps.prisma.staffSession.updateMany({
+              where: { id: existing.session.id },
+              data: { mfaVerifiedAt: new Date() },
+            });
+            if (updated.count !== 1) {
+              throw new Error("Expected to stamp mfaVerifiedAt on active staff session");
             }
           }
         } catch (err) {

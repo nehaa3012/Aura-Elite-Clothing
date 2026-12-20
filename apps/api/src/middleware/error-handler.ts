@@ -15,15 +15,25 @@ export function notFoundHandler(_req: Request, _res: Response, next: NextFunctio
 }
 
 export function createErrorHandler(logger: Logger) {
-  return (err: unknown, req: Request, res: Response, _next: NextFunction): void => {
+  return (err: unknown, req: Request, res: Response, next: NextFunction): void => {
+    if (res.headersSent) {
+      next(err);
+      return;
+    }
+
     const requestId = getRequestId(res);
+    const cleanPath = stripQuery(req.originalUrl);
+    if (
+      cleanPath.startsWith("/api/v1/auth") ||
+      cleanPath.startsWith("/api/v1/me") ||
+      cleanPath.startsWith("/api/v1/admin")
+    ) {
+      res.setHeader?.("Cache-Control", "no-store");
+    }
 
     if (err instanceof AppError) {
       if (!err.isOperational) {
-        logger.error(
-          { err, requestId, path: stripQuery(req.originalUrl) },
-          "Non-operational AppError",
-        );
+        logger.error({ err, requestId, path: cleanPath }, "Non-operational AppError");
       }
       res.status(err.statusCode).json({
         error: {
@@ -48,7 +58,7 @@ export function createErrorHandler(logger: Logger) {
       return;
     }
 
-    logger.error({ err, requestId, path: stripQuery(req.originalUrl) }, "Unhandled API error");
+    logger.error({ err, requestId, path: cleanPath }, "Unhandled API error");
     res.status(500).json({
       error: {
         code: "INTERNAL_ERROR",

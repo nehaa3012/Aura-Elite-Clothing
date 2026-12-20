@@ -1,5 +1,6 @@
 import type { Request, RequestHandler, Response } from "express";
 import type { ApiErrorCode } from "@aura/contracts";
+import { stripQuery, type Logger } from "@aura/logger";
 import { getRequestId } from "../../middleware/request-id.js";
 
 export const CLIENT_IP_HEADER = "x-aura-client-ip";
@@ -10,6 +11,7 @@ export interface MountAuthOptions {
   basePath: string;
   origin: string;
   allowedRoutes: ReadonlySet<string>;
+  logger?: Logger;
 }
 
 function sendEnvelopeError(
@@ -167,19 +169,37 @@ function mapBetterAuthError(
 
 function readRawBody(req: Request): Promise<Buffer> {
   return new Promise((resolve, reject) => {
+    const declaredLength = req.header("content-length");
+    if (declaredLength !== undefined) {
+      const parsed = Number(declaredLength);
+      if (Number.isFinite(parsed) && parsed > MAX_AUTH_BODY_BYTES) {
+        req.resume();
+        reject(new Error("BODY_TOO_LARGE"));
+        return;
+      }
+    }
+
     const chunks: Buffer[] = [];
     let total = 0;
+    let oversized = false;
 
     req.on("data", (chunk: Buffer) => {
+      if (oversized) return;
       total += chunk.length;
       if (total > MAX_AUTH_BODY_BYTES) {
-        req.destroy();
-        reject(new Error("BODY_TOO_LARGE"));
+        oversized = true;
+        chunks.length = 0;
         return;
       }
       chunks.push(chunk);
     });
-    req.on("end", () => resolve(Buffer.concat(chunks)));
+    req.on("end", () => {
+      if (oversized) {
+        reject(new Error("BODY_TOO_LARGE"));
+        return;
+      }
+      resolve(Buffer.concat(chunks));
+    });
     req.on("error", reject);
   });
 }
@@ -270,7 +290,11 @@ export function mountAuth(
       if (webResponse.status >= 400) {
         let parsed: Record<string, unknown> | null = null;
         if (contentType.includes("application/json")) {
-          parsed = (await webResponse.json()) as Record<string, unknown>;
+          try {
+            parsed = (await webResponse.json()) as Record<string, unknown>;
+          } catch {
+            parsed = null;
+          }
         }
         const mapped = mapBetterAuthError(webResponse.status, parsed);
         sendEnvelopeError(res, mapped.statusCode, mapped.code, mapped.message);
@@ -294,6 +318,10 @@ export function mountAuth(
         sendEnvelopeError(res, 413, "VALIDATION_ERROR", "Request payload is too large.");
         return;
       }
+      options.logger?.error(
+        { err, requestId: getRequestId(res), path: stripQuery(req.originalUrl) },
+        "Unhandled auth route error",
+      );
       sendEnvelopeError(res, 500, "INTERNAL_ERROR", "An unexpected error occurred.");
     }
   };

@@ -44,10 +44,15 @@ function LoginForm() {
   async function handleResend() {
     setResending(true);
     setNotice(null);
+    setError(null);
     try {
-      await authClient.sendVerificationEmail({
+      const { error: resendError } = await authClient.sendVerificationEmail({
         email: email.trim(),
       });
+      if (resendError) {
+        setError(readAuthError(resendError));
+        return;
+      }
       setNotice("If an account exists for that email, a new verification link has been sent.");
     } catch (err) {
       setError(readAuthError(err));

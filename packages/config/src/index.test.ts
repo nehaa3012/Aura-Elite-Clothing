@@ -160,4 +160,40 @@ describe("env validation", () => {
 
     expect(loadApiEnv({ ...validApiBase, ...sampleCust }).NODE_ENV).toBe("development");
   });
+
+  it("rejects reused REVALIDATION_SECRET, identical storefront/admin origins, unsafe secret version, and strips trailing slashes", () => {
+    const shared = "r".repeat(32);
+    expect(() =>
+      loadApiEnv({
+        ...validApiBase,
+        CUSTOMER_AUTH_SECRET: shared,
+        REVALIDATION_SECRET: shared,
+      }),
+    ).toThrow(/must be different/);
+
+    expect(() =>
+      loadApiEnv({
+        ...validApiBase,
+        STOREFRONT_URL: "https://auraelite.in/",
+        ADMIN_URL: "https://auraelite.in",
+      }),
+    ).toThrow(/different origins/);
+
+    expect(() =>
+      loadApiEnv({
+        ...validApiBase,
+        STAFF_AUTH_SECRET: `999999999999999999999:${"b".repeat(32)}`,
+      }),
+    ).toThrow(/safe non-negative integer/);
+
+    const env = loadApiEnv({
+      ...validApiBase,
+      STOREFRONT_URL: "https://shop.auraelite.in/",
+      ADMIN_URL: "https://admin.auraelite.in///",
+      API_URL: "https://api.auraelite.in/",
+    });
+    expect(env.STOREFRONT_URL).toBe("https://shop.auraelite.in");
+    expect(env.ADMIN_URL).toBe("https://admin.auraelite.in");
+    expect(env.API_URL).toBe("https://api.auraelite.in");
+  });
 });

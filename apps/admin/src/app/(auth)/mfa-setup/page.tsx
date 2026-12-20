@@ -105,7 +105,7 @@ export default function AdminMfaSetupPage() {
     link.href = url;
     link.download = "aura-elite-admin-backup-codes.txt";
     link.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   const secretKey = extractSecretFromUri(totpURI);

@@ -11,6 +11,7 @@ const AUTH_EMAIL_EVENT_TYPES = [
   "customer.reset-password",
   "customer.signup-attempt",
   "staff.set-password",
+  "staff.reset-password",
   "staff.mfa-reset",
 ] as const;
 

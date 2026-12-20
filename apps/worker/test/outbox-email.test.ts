@@ -264,6 +264,83 @@ describe("outbox relay and email processor", () => {
     expect(row.attempts).toBe(1);
     expect(row.payloadJson).toEqual({});
   });
+
+  it("fails immediately without leaking decrypted fields on invalid email payload schema", async () => {
+    const secretUrl = "javascript:alert('xss')";
+    const eventId = generateUuidV7();
+    await prisma.outboxEvent.create({
+      data: {
+        id: eventId,
+        aggregateType: "staff_user",
+        aggregateId: generateUuidV7(),
+        eventType: "staff.reset-password",
+        payloadJson: {
+          sealed: sealPayload(
+            {
+              type: "staff.reset-password",
+              to: "admin@example.com",
+              name: "Admin",
+              url: secretUrl,
+            },
+            KEY,
+            eventId,
+          ),
+        },
+        status: "PROCESSING",
+        attempts: 0,
+        lockedAt: new Date(),
+      },
+    });
+
+    let called = false;
+    const sender: EmailSender = {
+      async send() {
+        called = true;
+      },
+    };
+
+    await processEmailOutboxJob(
+      { prisma, logger: silentLogger, sender, encryptionKey: KEY },
+      { eventId, attempt: 0 },
+    );
+
+    const row = await prisma.outboxEvent.findUniqueOrThrow({ where: { id: eventId } });
+    expect(called).toBe(false);
+    expect(row.status).toBe("FAILED");
+    expect(row.payloadJson).toEqual({});
+    expect(row.lastError).toBe("Invalid outbox email payload schema");
+    expect(row.lastError).not.toContain(secretUrl);
+    expect(row.lastError).not.toContain("admin@example.com");
+  });
+
+  it("relays and sends staff.reset-password events", async () => {
+    const sent: Array<{ to: string; message: EmailMessage }> = [];
+    const sender: EmailSender = {
+      async send(to, message) {
+        sent.push({ to, message });
+      },
+    };
+
+    const eventId = await insertEmailEvent(prisma, {
+      type: "staff.reset-password",
+      to: "admin@auraelite.in",
+      name: "Store Admin",
+      url: "https://admin.auraelite.in/reset-password?token=staff-tok",
+    });
+
+    const relayed = await relayOutboxOnce({ prisma, emailQueue: queue, logger: silentLogger });
+    expect(relayed).toBe(1);
+
+    await processEmailOutboxJob(
+      { prisma, logger: silentLogger, sender, encryptionKey: KEY },
+      { eventId, attempt: 0 },
+    );
+
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.message.subject).toContain("admin password");
+    const row = await prisma.outboxEvent.findUniqueOrThrow({ where: { id: eventId } });
+    expect(row.status).toBe("PUBLISHED");
+  });
 });
 
 async function viWaitUntil(predicate: () => Promise<boolean>, timeoutMs = 5000): Promise<void> {

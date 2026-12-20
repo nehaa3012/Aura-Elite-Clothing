@@ -22,6 +22,9 @@ export class SmtpEmailSender implements EmailSender {
       host: options.host,
       port: options.port,
       secure: options.port === 465,
+      connectionTimeout: 10_000,
+      greetingTimeout: 10_000,
+      socketTimeout: 15_000,
       ...(options.user
         ? {
             auth: {
@@ -59,6 +62,7 @@ export class ResendEmailSender implements EmailSender {
   async send(to: string, message: EmailMessage, eventId: string): Promise<void> {
     const response = await fetch("https://api.resend.com/emails", {
       method: "POST",
+      signal: AbortSignal.timeout(10_000),
       headers: {
         Authorization: `Bearer ${this.apiKey}`,
         "Content-Type": "application/json",

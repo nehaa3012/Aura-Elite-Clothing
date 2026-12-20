@@ -26,37 +26,53 @@ export async function createStaffMember(
   const name = input.name.trim();
   const staffId = generateUuidV7();
 
-  await deps.prisma.$transaction(async (tx) => {
-    const existing = await tx.staffUser.findUnique({ where: { email }, select: { id: true } });
-    if (existing) {
+  try {
+    await deps.prisma.$transaction(async (tx) => {
+      const existing = await tx.staffUser.findUnique({ where: { email }, select: { id: true } });
+      if (existing) {
+        throw new AppError({
+          statusCode: 409,
+          code: "CONFLICT",
+          message: "A staff member with that email already exists.",
+        });
+      }
+
+      await tx.staffUser.create({
+        data: {
+          id: staffId,
+          email,
+          name,
+          emailVerified: true,
+          status: "ACTIVE",
+          twoFactorEnabled: false,
+        },
+      });
+
+      await recordAudit(tx, {
+        actorStaffId: input.actorStaffId,
+        action: "staff.created",
+        entityType: "staff_user",
+        entityId: staffId,
+        after: { id: staffId, email, name, status: "ACTIVE", twoFactorEnabled: false },
+        ipHash: input.ipHash,
+        requestId: input.requestId,
+      });
+    });
+  } catch (err) {
+    if (
+      err &&
+      typeof err === "object" &&
+      "code" in err &&
+      (err as { code?: unknown }).code === "P2002"
+    ) {
       throw new AppError({
         statusCode: 409,
         code: "CONFLICT",
         message: "A staff member with that email already exists.",
       });
     }
-
-    await tx.staffUser.create({
-      data: {
-        id: staffId,
-        email,
-        name,
-        emailVerified: true,
-        status: "ACTIVE",
-        twoFactorEnabled: false,
-      },
-    });
-
-    await recordAudit(tx, {
-      actorStaffId: input.actorStaffId,
-      action: "staff.created",
-      entityType: "staff_user",
-      entityId: staffId,
-      after: { id: staffId, email, name, status: "ACTIVE", twoFactorEnabled: false },
-      ipHash: input.ipHash,
-      requestId: input.requestId,
-    });
-  });
+    throw err;
+  }
 
   const token = randomBytes(32).toString("base64url");
   const authCtx = await deps.staffAuth.$context;
@@ -90,7 +106,7 @@ export async function resetStaffMfa(
     requestId?: string | null;
   },
 ): Promise<void> {
-  const staff = await deps.prisma.$transaction(async (tx) => {
+  await deps.prisma.$transaction(async (tx) => {
     const target = await tx.staffUser.findUnique({
       where: { id: input.staffId },
       select: { id: true, email: true, name: true, twoFactorEnabled: true },
@@ -105,6 +121,7 @@ export async function resetStaffMfa(
 
     await tx.staffTwoFactor.deleteMany({ where: { userId: target.id } });
     await tx.staffSession.deleteMany({ where: { userId: target.id } });
+    await tx.staffVerification.deleteMany({ where: { value: target.id } });
     await tx.staffUser.update({
       where: { id: target.id },
       data: { twoFactorEnabled: false },
@@ -121,16 +138,15 @@ export async function resetStaffMfa(
       requestId: input.requestId,
     });
 
-    return target;
+    await enqueueAuthEmail(
+      deps,
+      {
+        type: "staff.mfa-reset",
+        to: target.email,
+        name: target.name,
+      },
+      target.id,
+      tx,
+    );
   });
-
-  await enqueueAuthEmail(
-    deps,
-    {
-      type: "staff.mfa-reset",
-      to: staff.email,
-      name: staff.name,
-    },
-    staff.id,
-  );
 }

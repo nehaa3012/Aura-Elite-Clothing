@@ -47,6 +47,16 @@ export function renderAuthEmail(event: AuthEmailEvent): EmailMessage {
         bodyText: `Hello ${event.name},\n\nSet your admin password (expires in 24 hours) by opening:\n${event.url}\n\nYou will be asked to set up an authenticator app on first login.`,
       });
 
+    case "staff.reset-password":
+      return renderBaseEmailLayout({
+        title: "Reset your admin password — Aura Elite Clothing",
+        bodyHtml: `<h1 style="margin:0 0 16px;font-size:20px;font-weight:500;">Admin password reset</h1>
+          <p style="margin:0;font-size:14px;line-height:1.6;">Hello ${safeName}, we received a request to reset your Aura Elite Clothing admin password. This link expires in 1 hour and can only be used once.</p>
+          ${renderActionButton("Reset admin password", event.url)}
+          <p style="margin:24px 0 0;font-size:12px;color:#6B6B6B;">If you did not request this reset, contact another administrator immediately.</p>`,
+        bodyText: `Hello ${event.name},\n\nReset your Aura Elite Clothing admin password (expires in 1 hour) by opening:\n${event.url}\n\nIf you did not request this, contact another administrator immediately.`,
+      });
+
     case "customer.signup-attempt":
       return renderBaseEmailLayout({
         title: "Someone tried to sign up with your email — Aura Elite Clothing",

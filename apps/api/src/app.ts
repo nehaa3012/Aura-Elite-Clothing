@@ -63,11 +63,10 @@ export function createApp({
 
   app.use(helmet());
 
-  const allowedOrigins = new Set([env.STOREFRONT_URL, env.ADMIN_URL]);
-  app.use(
+  const makeCors = (allowed: ReadonlySet<string>) =>
     cors({
       origin: (origin, callback) => {
-        if (!origin || allowedOrigins.has(origin)) {
+        if (!origin || allowed.has(origin)) {
           callback(null, true);
           return;
         }
@@ -76,27 +75,35 @@ export function createApp({
       credentials: true,
       allowedHeaders: ["Content-Type", "Authorization", "Idempotency-Key", "X-Request-Id"],
       exposedHeaders: ["X-Request-Id", "Retry-After"],
-    }),
-  );
+    });
+
+  const storefrontCors = makeCors(new Set([env.STOREFRONT_URL]));
+  const adminCors = makeCors(new Set([env.ADMIN_URL]));
+  const sharedCors = makeCors(new Set([env.STOREFRONT_URL, env.ADMIN_URL]));
 
   // Auth routes must be registered BEFORE express.json().
+  // Scope CORS per surface so same-site subdomains cannot cross-read cookies via GET.
   if (customerAuth) {
     app.all(
       `${CUSTOMER_AUTH_BASE_PATH}/*splat`,
+      storefrontCors,
       mountAuth(customerAuth, {
         basePath: CUSTOMER_AUTH_BASE_PATH,
         origin: env.STOREFRONT_URL,
         allowedRoutes: CUSTOMER_ALLOWED_ROUTES,
+        logger,
       }),
     );
   }
   if (staffAuth) {
     app.all(
       `${STAFF_AUTH_BASE_PATH}/*splat`,
+      adminCors,
       mountAuth(staffAuth, {
         basePath: STAFF_AUTH_BASE_PATH,
         origin: env.ADMIN_URL,
         allowedRoutes: STAFF_ALLOWED_ROUTES,
+        logger,
       }),
     );
   }
@@ -105,12 +112,12 @@ export function createApp({
   app.use(express.json({ limit: "100kb" }));
 
   const v1Router = express.Router();
-  v1Router.use("/health", createHealthRouter(healthChecks, logger));
+  v1Router.use("/health", sharedCors, createHealthRouter(healthChecks, logger));
   if (customerAuth) {
-    v1Router.use("/me", createMeRouter(customerAuth));
+    v1Router.use("/me", storefrontCors, createMeRouter(customerAuth));
   }
   if (adminDeps) {
-    v1Router.use("/admin", createAdminRouter(adminDeps));
+    v1Router.use("/admin", adminCors, createAdminRouter(adminDeps));
   }
 
   app.use("/api/v1", v1Router);
