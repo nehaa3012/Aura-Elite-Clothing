@@ -12,6 +12,11 @@ import {
   type CustomerAuth,
 } from "./modules/auth/customer-auth.js";
 import { mountAuth } from "./modules/auth/mount-auth.js";
+import {
+  STAFF_ALLOWED_ROUTES,
+  STAFF_AUTH_BASE_PATH,
+  type StaffAuth,
+} from "./modules/auth/staff-auth.js";
 import { createHealthRouter, type HealthCheckDeps } from "./modules/health/health.routes.js";
 import { createMeRouter } from "./modules/me/me.routes.js";
 
@@ -20,9 +25,16 @@ export interface CreateAppOptions {
   logger: Logger;
   healthChecks: HealthCheckDeps;
   customerAuth?: CustomerAuth;
+  staffAuth?: StaffAuth;
 }
 
-export function createApp({ env, logger, healthChecks, customerAuth }: CreateAppOptions): Express {
+export function createApp({
+  env,
+  logger,
+  healthChecks,
+  customerAuth,
+  staffAuth,
+}: CreateAppOptions): Express {
   const app = express();
   app.disable("x-powered-by");
   app.set("trust proxy", env.TRUST_PROXY_HOPS);
@@ -71,6 +83,16 @@ export function createApp({ env, logger, healthChecks, customerAuth }: CreateApp
         basePath: CUSTOMER_AUTH_BASE_PATH,
         origin: env.STOREFRONT_URL,
         allowedRoutes: CUSTOMER_ALLOWED_ROUTES,
+      }),
+    );
+  }
+  if (staffAuth) {
+    app.all(
+      `${STAFF_AUTH_BASE_PATH}/*splat`,
+      mountAuth(staffAuth, {
+        basePath: STAFF_AUTH_BASE_PATH,
+        origin: env.ADMIN_URL,
+        allowedRoutes: STAFF_ALLOWED_ROUTES,
       }),
     );
   }

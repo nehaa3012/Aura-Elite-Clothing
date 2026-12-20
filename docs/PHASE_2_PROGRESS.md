@@ -12,15 +12,15 @@
 | 1   | Tables, test DB & Better Auth Prisma 7 proof        | Done        | `a91bfcd` | 5/5 proof tests pass, 0 schema drift                        |
 | 2   | Secrets & environment config (`@aura/config`)       | Done        | `817a49a` | Versioned `STAFF_AUTH_SECRET`, `OUTBOX_ENCRYPTION_KEY`      |
 | 3   | Encrypted outbox, relay & email worker              | Done        | `fb6b23c` | AES-256-GCM + HKDF, `error-handler.ts` redaction            |
-| 4   | Customer auth API, `/me`, rate limit & origin check | Done        | Commit 5  | `aec_cust`, `SameSite=Lax`, OpenAPI `/me`                   |
-| 5   | Admin login, mandatory MFA, audit helper & CLI      | In progress | —         | `aec_admin`, TOTP replay guard, fail-closed `mfaVerifiedAt` |
-| 6   | Admin route protection (`createAdminRouter`)        | Not started | —         | `requireStaff`, `requireRecentMfa`, `/admin/me`             |
+| 4   | Customer auth API, `/me`, rate limit & origin check | Done        | `cbb046b` | `aec_cust`, `SameSite=Lax`, OpenAPI `/me`                   |
+| 5   | Admin login, mandatory MFA, audit helper & CLI      | Done        | Commit 6  | `aec_admin`, TOTP replay guard, fail-closed `mfaVerifiedAt` |
+| 6   | Admin route protection (`createAdminRouter`)        | In progress | —         | `requireStaff`, `requireRecentMfa`, `/admin/me`             |
 | 7   | Admin account management & audit log API            | Not started | —         | `FOR UPDATE` last-admin check, cursor pagination            |
 | 8   | Storefront auth screens                             | Not started | —         | Login, register, verify, forgot/reset, account              |
 | 9   | Admin login & MFA screens                           | Not started | —         | Login, MFA, setup QR, backup codes, step-up dialog          |
 | 10  | CI, docs & full verification report                 | Not started | —         | Dual test DBs in CI, update ADR-governed docs               |
 
-**Completed:** 4 / 10 tasks (40%)
+**Completed:** 5 / 10 tasks (50%)
 
 ## Review Issues Folded Into Plan
 
@@ -72,9 +72,9 @@
 
 ### Task 5 — Admin login, MFA, audit helper & CLI
 
-- [ ] `staff-auth.ts`, `totp-guard.ts`, `audit.service.ts`, `staff-account.service.ts`
-- [ ] `admin:create` and `admin:reset-mfa` CLI scripts
-- [ ] Integration tests pass (including replay on enrolment & fail-closed `mfaVerifiedAt`)
+- [x] `staff-auth.ts`, `totp-guard.ts`, `audit.service.ts`, `staff-account.service.ts`
+- [x] `admin:create` and `admin:reset-mfa` CLI scripts
+- [x] Integration tests pass (including replay on enrolment & fail-closed `mfaVerifiedAt`)
 
 ### Task 6 — Admin route protection
 

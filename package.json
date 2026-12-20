@@ -23,6 +23,8 @@
     "db:migrate:deploy": "pnpm --filter @aura/db db:migrate:deploy",
     "db:seed": "pnpm --filter @aura/db db:seed",
     "db:studio": "pnpm --filter @aura/db db:studio",
+    "admin:create": "pnpm --filter @aura/api exec tsx src/cli/create-admin.ts",
+    "admin:reset-mfa": "pnpm --filter @aura/api exec tsx src/cli/reset-admin-mfa.ts",
     "clean": "turbo run clean && rm -rf node_modules",
     "prepare": "husky"
   },

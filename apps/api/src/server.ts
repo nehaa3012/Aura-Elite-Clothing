@@ -5,6 +5,7 @@ import { createLogger } from "@aura/logger";
 import { createRedisClient } from "@aura/queue";
 import { createApp } from "./app.js";
 import { createCustomerAuth } from "./modules/auth/customer-auth.js";
+import { createStaffAuth } from "./modules/auth/staff-auth.js";
 
 // Local development keeps a single .env at the repository root; real env vars take precedence.
 loadDotenv({ path: new URL("../../../.env", import.meta.url) });
@@ -19,11 +20,13 @@ const logger = createLogger({
 const prisma = createPrismaClient(env.DATABASE_URL);
 const redis = createRedisClient(env.REDIS_URL);
 const customerAuth = createCustomerAuth({ env, prisma, redis, logger });
+const staffAuth = createStaffAuth({ env, prisma, redis, logger });
 
 const app = createApp({
   env,
   logger,
   customerAuth,
+  staffAuth,
   healthChecks: {
     pingDatabase: async () => {
       await pingDatabase(prisma);
