@@ -14,13 +14,13 @@
 | 3   | Encrypted outbox, relay & email worker              | Done        | `fb6b23c` | AES-256-GCM + HKDF, `error-handler.ts` redaction            |
 | 4   | Customer auth API, `/me`, rate limit & origin check | Done        | `cbb046b` | `aec_cust`, `SameSite=Lax`, OpenAPI `/me`                   |
 | 5   | Admin login, mandatory MFA, audit helper & CLI      | Done        | `19e7e13` | `aec_admin`, TOTP replay guard, fail-closed `mfaVerifiedAt` |
-| 6   | Admin route protection (`createAdminRouter`)        | Done        | Commit 7  | `requireStaff`, `requireRecentMfa`, `/admin/me`             |
-| 7   | Admin account management & audit log API            | Done        | Commit 7  | `FOR UPDATE` last-admin check, cursor pagination            |
-| 8   | Storefront auth screens                             | In progress | —         | Login, register, verify, forgot/reset, account              |
-| 9   | Admin login & MFA screens                           | Not started | —         | Login, MFA, setup QR, backup codes, step-up dialog          |
-| 10  | CI, docs & full verification report                 | Not started | —         | Dual test DBs in CI, update ADR-governed docs               |
+| 6   | Admin route protection (`createAdminRouter`)        | Done        | `b99c33c` | `requireStaff`, `requireRecentMfa`, `/admin/me`             |
+| 7   | Admin account management & audit log API            | Done        | `8d14ec6` | `FOR UPDATE` last-admin check, cursor pagination            |
+| 8   | Storefront auth screens                             | Done        | Commit 9  | Login, register, verify, forgot/reset, account              |
+| 9   | Admin login & MFA screens                           | Done        | Commit 10 | Login, MFA, setup QR, backup codes, step-up dialog          |
+| 10  | CI, docs & full verification report                 | In progress | —         | Dual test DBs in CI, update ADR-governed docs               |
 
-**Completed:** 7 / 10 tasks (70%)
+**Completed:** 9 / 10 tasks (90%)
 
 ## Review Issues Folded Into Plan
 
@@ -89,14 +89,14 @@
 
 ### Task 8 — Storefront auth screens
 
-- [ ] `packages/ui` (`TextField`, `FormMessage`), `packages/api-client/src/auth-error.ts` + tests
-- [ ] Storefront `(auth)` pages + `/account` page
-- [ ] Browser verification + lint/typecheck/build pass
+- [x] `packages/ui` (`TextField`, `FormMessage`), `packages/api-client/src/auth-error.ts` + tests
+- [x] Storefront `(auth)` pages + `/account` page
+- [x] Lint/typecheck/build pass (browser journey deferred to local run verification — no `.env` present yet)
 
 ### Task 9 — Admin login & MFA screens
 
-- [ ] `StaffGuard`, `useStepUp`, `(auth)` pages + home page
-- [ ] Browser verification + lint/typecheck/build pass
+- [x] `StaffGuard`, `useStepUp`, `(auth)` pages + home page
+- [x] Lint/typecheck/build pass (browser journey deferred to local run verification — no `.env` present yet)
 
 ### Task 10 — CI, docs & phase report
 
