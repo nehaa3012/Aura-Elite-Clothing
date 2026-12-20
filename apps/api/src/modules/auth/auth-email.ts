@@ -1,0 +1,40 @@
+import { createHmac, hkdfSync } from "node:crypto";
+import type { AuthEmailEvent } from "@aura/contracts";
+import { sealPayload } from "@aura/queue";
+import { generateUuidV7 } from "@aura/utils";
+import type { AuthDeps } from "./auth-deps.js";
+
+const IP_HASH_SALT = Buffer.from("aura-elite-ip-hash-v1", "utf8");
+const IP_HASH_INFO = Buffer.from("ip-hash", "utf8");
+
+export function hashIp(ip: string, secret: string): string {
+  const key = Buffer.from(hkdfSync("sha256", secret, IP_HASH_SALT, IP_HASH_INFO, 32));
+  return createHmac("sha256", key).update(ip).digest("hex");
+}
+
+export async function enqueueAuthEmail(
+  deps: AuthDeps,
+  event: AuthEmailEvent,
+  aggregateId: string,
+): Promise<void> {
+  const id = generateUuidV7();
+  const sealed = sealPayload(event, deps.env.OUTBOX_ENCRYPTION_KEY, id);
+  const aggregateType = event.type.startsWith("staff.") ? "staff_user" : "user";
+
+  await deps.prisma.outboxEvent.create({
+    data: {
+      id,
+      aggregateType,
+      aggregateId,
+      eventType: event.type,
+      payloadJson: { sealed },
+      status: "PENDING",
+    },
+  });
+}
+
+export function buildFrontendAuthUrl(baseUrl: string, path: string, token: string): string {
+  const url = new URL(path, baseUrl);
+  url.searchParams.set("token", token);
+  return url.toString();
+}

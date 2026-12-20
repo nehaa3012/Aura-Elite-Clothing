@@ -1,5 +1,10 @@
 import { OpenAPIRegistry, OpenApiGeneratorV31 } from "@asteasolutions/zod-to-openapi";
-import { healthLiveResponseSchema, healthReadyResponseSchema } from "./common/index.js";
+import { meResponseSchema } from "./auth/index.js";
+import {
+  apiErrorResponseSchema,
+  healthLiveResponseSchema,
+  healthReadyResponseSchema,
+} from "./common/index.js";
 
 /** Builds the OpenAPI 3.1 document from the Zod contracts. Register each new endpoint here. */
 export function createOpenApiDocument(): ReturnType<OpenApiGeneratorV31["generateDocument"]> {
@@ -23,6 +28,21 @@ export function createOpenApiDocument(): ReturnType<OpenApiGeneratorV31["generat
     responses: {
       200: { description: "All dependencies are reachable", content: readyContent },
       503: { description: "At least one dependency is unavailable", content: readyContent },
+    },
+  });
+
+  registry.registerPath({
+    method: "get",
+    path: "/me",
+    responses: {
+      200: {
+        description: "Authenticated customer profile",
+        content: { "application/json": { schema: meResponseSchema } },
+      },
+      401: {
+        description: "Customer is not authenticated",
+        content: { "application/json": { schema: apiErrorResponseSchema } },
+      },
     },
   });
 

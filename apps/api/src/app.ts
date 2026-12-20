@@ -6,17 +6,26 @@ import type { ApiEnv } from "@aura/config";
 import { stripQuery, type Logger } from "@aura/logger";
 import { createErrorHandler, notFoundHandler } from "./middleware/error-handler.js";
 import { getRequestId, requestIdMiddleware } from "./middleware/request-id.js";
+import {
+  CUSTOMER_ALLOWED_ROUTES,
+  CUSTOMER_AUTH_BASE_PATH,
+  type CustomerAuth,
+} from "./modules/auth/customer-auth.js";
+import { mountAuth } from "./modules/auth/mount-auth.js";
 import { createHealthRouter, type HealthCheckDeps } from "./modules/health/health.routes.js";
+import { createMeRouter } from "./modules/me/me.routes.js";
 
 export interface CreateAppOptions {
   env: ApiEnv;
   logger: Logger;
   healthChecks: HealthCheckDeps;
+  customerAuth?: CustomerAuth;
 }
 
-export function createApp({ env, logger, healthChecks }: CreateAppOptions): Express {
+export function createApp({ env, logger, healthChecks, customerAuth }: CreateAppOptions): Express {
   const app = express();
   app.disable("x-powered-by");
+  app.set("trust proxy", env.TRUST_PROXY_HOPS);
 
   app.use(requestIdMiddleware);
   app.use(
@@ -49,22 +58,31 @@ export function createApp({ env, logger, healthChecks }: CreateAppOptions): Expr
         callback(null, false);
       },
       credentials: true,
-      allowedHeaders: [
-        "Content-Type",
-        "Authorization",
-        "X-CSRF-Token",
-        "Idempotency-Key",
-        "X-Request-Id",
-      ],
-      exposedHeaders: ["X-Request-Id"],
+      allowedHeaders: ["Content-Type", "Authorization", "Idempotency-Key", "X-Request-Id"],
+      exposedHeaders: ["X-Request-Id", "Retry-After"],
     }),
   );
+
+  // Auth routes must be registered BEFORE express.json().
+  if (customerAuth) {
+    app.all(
+      `${CUSTOMER_AUTH_BASE_PATH}/*splat`,
+      mountAuth(customerAuth, {
+        basePath: CUSTOMER_AUTH_BASE_PATH,
+        origin: env.STOREFRONT_URL,
+        allowedRoutes: CUSTOMER_ALLOWED_ROUTES,
+      }),
+    );
+  }
 
   // Raw webhook routes will be registered BEFORE express.json() in Phase 6.
   app.use(express.json({ limit: "100kb" }));
 
   const v1Router = express.Router();
   v1Router.use("/health", createHealthRouter(healthChecks, logger));
+  if (customerAuth) {
+    v1Router.use("/me", createMeRouter(customerAuth));
+  }
 
   app.use("/api/v1", v1Router);
 

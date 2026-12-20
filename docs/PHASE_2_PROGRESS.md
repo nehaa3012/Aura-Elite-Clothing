@@ -11,16 +11,16 @@
 | 0   | Review fixes + Phase 2 docs & tracker               | Done        | `8afc8e1` | Folded review findings into design & plan                   |
 | 1   | Tables, test DB & Better Auth Prisma 7 proof        | Done        | `a91bfcd` | 5/5 proof tests pass, 0 schema drift                        |
 | 2   | Secrets & environment config (`@aura/config`)       | Done        | `817a49a` | Versioned `STAFF_AUTH_SECRET`, `OUTBOX_ENCRYPTION_KEY`      |
-| 3   | Encrypted outbox, relay & email worker              | Done        | Commit 4  | AES-256-GCM + HKDF, `error-handler.ts` redaction            |
-| 4   | Customer auth API, `/me`, rate limit & origin check | In progress | —         | `aec_cust`, `SameSite=Lax`, OpenAPI `/me`                   |
-| 5   | Admin login, mandatory MFA, audit helper & CLI      | Not started | —         | `aec_admin`, TOTP replay guard, fail-closed `mfaVerifiedAt` |
+| 3   | Encrypted outbox, relay & email worker              | Done        | `fb6b23c` | AES-256-GCM + HKDF, `error-handler.ts` redaction            |
+| 4   | Customer auth API, `/me`, rate limit & origin check | Done        | Commit 5  | `aec_cust`, `SameSite=Lax`, OpenAPI `/me`                   |
+| 5   | Admin login, mandatory MFA, audit helper & CLI      | In progress | —         | `aec_admin`, TOTP replay guard, fail-closed `mfaVerifiedAt` |
 | 6   | Admin route protection (`createAdminRouter`)        | Not started | —         | `requireStaff`, `requireRecentMfa`, `/admin/me`             |
 | 7   | Admin account management & audit log API            | Not started | —         | `FOR UPDATE` last-admin check, cursor pagination            |
 | 8   | Storefront auth screens                             | Not started | —         | Login, register, verify, forgot/reset, account              |
 | 9   | Admin login & MFA screens                           | Not started | —         | Login, MFA, setup QR, backup codes, step-up dialog          |
 | 10  | CI, docs & full verification report                 | Not started | —         | Dual test DBs in CI, update ADR-governed docs               |
 
-**Completed:** 3 / 10 tasks (30%)
+**Completed:** 4 / 10 tasks (40%)
 
 ## Review Issues Folded Into Plan
 
@@ -64,11 +64,11 @@
 
 ### Task 4 — Customer auth API
 
-- [ ] `AuthEmailEvent` & auth error codes in `@aura/contracts`
-- [ ] `customer-auth.ts`, `auth-email.ts`, `password.ts`, `mount-auth.ts`
-- [ ] `origin-check.ts`, `rate-limit.ts`, `require-customer.ts`, `/me` module
-- [ ] Wire into `app.ts` (before `express.json()`, clean `X-CSRF-Token` from CORS) & OpenAPI `/me`
-- [ ] Integration tests pass
+- [x] `AuthEmailEvent` & auth error codes in `@aura/contracts`
+- [x] `customer-auth.ts`, `auth-email.ts`, `password.ts`, `mount-auth.ts`
+- [x] `origin-check.ts`, `rate-limit.ts`, `require-customer.ts`, `/me` module
+- [x] Wire into `app.ts` (before `express.json()`, clean `X-CSRF-Token` from CORS) & OpenAPI `/me`
+- [x] Integration tests pass
 
 ### Task 5 — Admin login, MFA, audit helper & CLI
 
