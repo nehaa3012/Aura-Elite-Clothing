@@ -95,8 +95,8 @@
 
 ### Task 9 — Admin login & MFA screens
 
-- [x] `StaffGuard`, `useStepUp`, `(auth)` pages + home page
-- [x] Lint/typecheck/build pass (browser journey deferred to local run verification — no `.env` present yet)
+- [x] `StaffGuard`, `useStepUp` (reusable component — not yet wired into an admin action screen in Phase 2), `(auth)` pages + home page
+- [x] Lint/typecheck/build pass (browser journey & step-up dialog wiring deferred until admin mutation screens arrive in Phase 3+)
 
 ### Task 10 — CI, docs & phase report
 

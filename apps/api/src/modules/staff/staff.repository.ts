@@ -24,13 +24,21 @@ export function findStaffByIdTx(tx: Prisma.TransactionClient, id: string) {
   });
 }
 
-export function lockActiveStaffIdsOrdered(tx: Prisma.TransactionClient) {
+export function lockOperationalStaffIdsOrdered(tx: Prisma.TransactionClient) {
   return tx.$queryRaw<Array<{ id: string }>>`
-    SELECT id
-    FROM staff_users
-    WHERE status = 'ACTIVE'
-    ORDER BY id ASC
-    FOR UPDATE
+    SELECT su.id
+    FROM staff_users su
+    WHERE su.status = 'ACTIVE'
+      AND su.two_factor_enabled = true
+      AND EXISTS (
+        SELECT 1
+        FROM staff_accounts sa
+        WHERE sa.user_id = su.id
+          AND sa.provider_id = 'credential'
+          AND sa.password IS NOT NULL
+      )
+    ORDER BY su.id ASC
+    FOR UPDATE OF su
   `;
 }
 

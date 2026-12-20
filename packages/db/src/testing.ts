@@ -1,10 +1,13 @@
 import { execFileSync } from "node:child_process";
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
 import type { PrismaClient } from "./generated/prisma/client.js";
 
 const SAFE_DB_NAME_PATTERN = /^[a-z0-9_]+_test$/;
 const DB_PACKAGE_DIR = fileURLToPath(new URL("..", import.meta.url));
+const require = createRequire(import.meta.url);
+const PRISMA_CLI_ENTRY = require.resolve("prisma/build/index.js");
 
 function quoteIdentifier(identifier: string): string {
   return `"${identifier.replaceAll('"', '""')}"`;
@@ -38,7 +41,7 @@ export async function prepareTestDatabase(baseUrl: string, name: string): Promis
     await client.end();
   }
 
-  execFileSync("pnpm", ["exec", "prisma", "migrate", "deploy"], {
+  execFileSync(process.execPath, [PRISMA_CLI_ENTRY, "migrate", "deploy"], {
     cwd: DB_PACKAGE_DIR,
     env: {
       ...process.env,

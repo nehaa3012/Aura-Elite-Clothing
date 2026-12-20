@@ -53,6 +53,8 @@ export function createWorkerRedisConnection(redisUrl: string): Redis {
 export function createRedisClient(redisUrl: string): Redis {
   return new Redis(redisUrl, {
     maxRetriesPerRequest: 2,
+    connectTimeout: 2000,
+    commandTimeout: 2000,
     enableReadyCheck: true,
     lazyConnect: true,
   });

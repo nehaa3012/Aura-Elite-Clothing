@@ -34,6 +34,55 @@ function sha256Short(value: string): string {
   return createHash("sha256").update(value).digest("hex").slice(0, 32);
 }
 
+function hasControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
+
+const URL_IN_NAME_PATTERN = /https?:\/\/|www\./i;
+
+function validateSignUpFields(body: Record<string, unknown>): void {
+  const rawName = body["name"];
+  const name = typeof rawName === "string" ? rawName.trim() : "";
+  if (name.length < 1 || name.length > 120) {
+    throw new APIError("BAD_REQUEST", {
+      code: "VALIDATION_ERROR",
+      message: "Name must be between 1 and 120 characters.",
+    });
+  }
+  if (hasControlChar(name) || URL_IN_NAME_PATTERN.test(name)) {
+    throw new APIError("BAD_REQUEST", {
+      code: "VALIDATION_ERROR",
+      message: "Name contains disallowed characters or links.",
+    });
+  }
+  body["name"] = name;
+
+  const rawImage = body["image"];
+  if (rawImage !== undefined && rawImage !== null && rawImage !== "") {
+    if (typeof rawImage !== "string") {
+      throw new APIError("BAD_REQUEST", {
+        code: "VALIDATION_ERROR",
+        message: "Profile image URL must be a valid http or https URL.",
+      });
+    }
+    try {
+      const parsed = new URL(rawImage);
+      if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+        throw new Error("bad protocol");
+      }
+    } catch {
+      throw new APIError("BAD_REQUEST", {
+        code: "VALIDATION_ERROR",
+        message: "Profile image URL must be a valid http or https URL.",
+      });
+    }
+  }
+}
+
 export function createCustomerAuth(deps: AuthDeps) {
   const rateLimiter = createRateLimiter(deps.redis);
   const isLocal = deps.env.NODE_ENV === "development" || deps.env.NODE_ENV === "test";
@@ -164,6 +213,10 @@ export function createCustomerAuth(deps: AuthDeps) {
         if (body && typeof body["email"] === "string") {
           normalizedEmail = body["email"].trim().toLowerCase();
           body["email"] = normalizedEmail;
+        }
+
+        if (ctx.path === "/sign-up/email" && body) {
+          validateSignUpFields(body);
         }
 
         if (RATE_LIMITED_PATHS.has(ctx.path)) {

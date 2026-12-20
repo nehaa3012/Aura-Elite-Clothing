@@ -63,7 +63,7 @@ jobs:
 
       - name: Prepare isolated API and worker test databases
         run: |
-          node -e '
+          pnpm --filter @aura/db exec node -e '
             const { Client } = require("pg");
             (async () => {
               const admin = new Client({ connectionString: "postgresql://aura:aura_ci@localhost:5432/postgres" });

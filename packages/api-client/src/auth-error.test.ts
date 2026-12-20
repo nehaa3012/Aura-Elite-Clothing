@@ -29,6 +29,35 @@ describe("readAuthError", () => {
     });
   });
 
+  it("extracts code and message from real better-fetch error shape with status and statusText", () => {
+    expect(
+      readAuthError({
+        error: {
+          code: "EMAIL_NOT_VERIFIED",
+          message: "Please verify your email address before signing in.",
+          requestId: "req-456",
+        },
+        status: 403,
+        statusText: "Forbidden",
+      }),
+    ).toEqual({
+      code: "EMAIL_NOT_VERIFIED",
+      message: "Please verify your email address before signing in.",
+    });
+
+    expect(
+      readAuthError({
+        code: "INVALID_CREDENTIALS",
+        message: "Invalid email or password.",
+        status: 401,
+        statusText: "Unauthorized",
+      }),
+    ).toEqual({
+      code: "INVALID_CREDENTIALS",
+      message: "Invalid email or password.",
+    });
+  });
+
   it("falls back to INTERNAL_ERROR for network or unknown errors", () => {
     expect(readAuthError(null).code).toBe("INTERNAL_ERROR");
     expect(readAuthError(new Error("Network down"))).toEqual({

@@ -1,5 +1,6 @@
 import { config as loadDotenv } from "dotenv";
 import { loadApiEnv } from "@aura/config";
+import { createStaffBodySchema } from "@aura/contracts";
 import { createPrismaClient } from "@aura/db";
 import { createLogger } from "@aura/logger";
 import { createRedisClient } from "@aura/queue";
@@ -22,6 +23,15 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
+  const parsed = createStaffBodySchema.safeParse({
+    email: email.trim().toLowerCase(),
+    name,
+  });
+  if (!parsed.success) {
+    console.error("Invalid --email or --name. Provide a valid email and a 1–120 character name.");
+    process.exit(1);
+  }
+
   const env = loadApiEnv();
   const logger = createLogger({ service: "aura-cli", env: env.NODE_ENV, level: "warn" });
   const prisma = createPrismaClient(env.DATABASE_URL);
@@ -40,7 +50,7 @@ async function main(): Promise<void> {
     const staffAuth = createStaffAuth({ env, prisma, redis, logger });
     const created = await createStaffMember(
       { env, prisma, redis, logger, staffAuth },
-      { email, name, actorStaffId: null },
+      { email: parsed.data.email, name: parsed.data.name, actorStaffId: null },
     );
 
     console.log(

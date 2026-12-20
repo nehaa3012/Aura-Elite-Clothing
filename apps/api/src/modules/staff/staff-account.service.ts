@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { createStaffBodySchema } from "@aura/contracts";
 import { generateUuidV7 } from "@aura/utils";
 import { AppError } from "../../errors/app-error.js";
 import { recordAudit } from "../audit/audit.service.js";
@@ -22,8 +23,12 @@ export async function createStaffMember(
     requestId?: string | null;
   },
 ): Promise<{ id: string }> {
-  const email = input.email.trim().toLowerCase();
-  const name = input.name.trim();
+  const parsed = createStaffBodySchema.parse({
+    email: input.email.trim().toLowerCase(),
+    name: input.name,
+  });
+  const email = parsed.email.trim().toLowerCase();
+  const name = parsed.name;
   const staffId = generateUuidV7();
 
   try {

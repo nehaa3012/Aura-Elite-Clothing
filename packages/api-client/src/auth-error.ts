@@ -20,12 +20,32 @@ export function readAuthError(error: unknown): AuthErrorInfo {
     }
 
     const record = error as Record<string, unknown>;
-    const nestedEnvelope = apiErrorResponseSchema.safeParse(record["error"]);
+    const inner = record["error"];
+    const nestedEnvelope = apiErrorResponseSchema.safeParse(inner);
     if (nestedEnvelope.success) {
       return {
         code: nestedEnvelope.data.error.code,
         message: nestedEnvelope.data.error.message,
       };
+    }
+
+    // Handle @better-fetch/fetch wrapper: { error: { code, message, requestId }, status, statusText }
+    if (inner !== null && typeof inner === "object") {
+      const innerRecord = inner as Record<string, unknown>;
+      const innerCode = apiErrorCodeSchema.safeParse(innerRecord["code"]);
+      const innerMessage = innerRecord["message"];
+      if (innerCode.success && typeof innerMessage === "string" && innerMessage.length > 0) {
+        return {
+          code: innerCode.data,
+          message: innerMessage,
+        };
+      }
+      if (typeof innerMessage === "string" && innerMessage.length > 0) {
+        return {
+          code: "INTERNAL_ERROR",
+          message: innerMessage,
+        };
+      }
     }
 
     const rawCode = record["code"];

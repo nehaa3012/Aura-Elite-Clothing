@@ -58,6 +58,37 @@ export function createErrorHandler(logger: Logger) {
       return;
     }
 
+    if (err !== null && typeof err === "object") {
+      const bodyErr = err as { type?: unknown; status?: unknown; statusCode?: unknown };
+      if (
+        bodyErr.type === "entity.parse.failed" ||
+        (err instanceof SyntaxError && (bodyErr.status === 400 || bodyErr.statusCode === 400))
+      ) {
+        res.status(400).json({
+          error: {
+            code: "VALIDATION_ERROR",
+            message: "Invalid JSON request body.",
+            requestId,
+          },
+        });
+        return;
+      }
+      if (
+        bodyErr.type === "entity.too.large" ||
+        bodyErr.status === 413 ||
+        bodyErr.statusCode === 413
+      ) {
+        res.status(413).json({
+          error: {
+            code: "VALIDATION_ERROR",
+            message: "Request payload is too large.",
+            requestId,
+          },
+        });
+        return;
+      }
+    }
+
     logger.error({ err, requestId, path: cleanPath }, "Unhandled API error");
     res.status(500).json({
       error: {

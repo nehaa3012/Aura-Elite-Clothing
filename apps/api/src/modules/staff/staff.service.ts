@@ -5,7 +5,7 @@ import type { StaffServiceDeps } from "./staff-account.service.js";
 import {
   findStaffByIdTx,
   listStaffRows,
-  lockActiveStaffIdsOrdered,
+  lockOperationalStaffIdsOrdered,
   revokeAllStaffAccessTx,
   updateStaffTx,
 } from "./staff.repository.js";
@@ -46,7 +46,9 @@ export async function updateStaffMember(
   },
 ): Promise<StaffSummary> {
   const updated = await deps.prisma.$transaction(async (tx) => {
-    const activeIds = input.body.status === "DISABLED" ? await lockActiveStaffIdsOrdered(tx) : [];
+    const operationalIds =
+      input.body.status === "DISABLED" ? await lockOperationalStaffIdsOrdered(tx) : [];
+    const operationalSet = new Set(operationalIds.map((row) => row.id));
 
     const existing = await findStaffByIdTx(tx, input.staffId);
     if (!existing) {
@@ -57,14 +59,17 @@ export async function updateStaffMember(
       });
     }
 
-    if (input.body.status === "DISABLED" && existing.status === "ACTIVE") {
-      if (activeIds.length <= 1) {
-        throw new AppError({
-          statusCode: 409,
-          code: "CONFLICT",
-          message: "Cannot disable the last active admin.",
-        });
-      }
+    if (
+      input.body.status === "DISABLED" &&
+      existing.status === "ACTIVE" &&
+      operationalSet.has(existing.id) &&
+      operationalSet.size <= 1
+    ) {
+      throw new AppError({
+        statusCode: 409,
+        code: "CONFLICT",
+        message: "Cannot disable the last active admin.",
+      });
     }
 
     const data: { name?: string; status?: "ACTIVE" | "DISABLED" } = {};

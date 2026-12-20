@@ -1,6 +1,6 @@
 import { createHmac, hkdfSync } from "node:crypto";
 import type { Prisma } from "@aura/db";
-import type { AuthEmailEvent } from "@aura/contracts";
+import { authEmailEventSchema, type AuthEmailEvent } from "@aura/contracts";
 import { sealPayload } from "@aura/queue";
 import { generateUuidV7 } from "@aura/utils";
 import type { AuthDeps } from "./auth-deps.js";
@@ -19,9 +19,10 @@ export async function enqueueAuthEmail(
   aggregateId: string,
   tx?: Prisma.TransactionClient,
 ): Promise<void> {
+  const validated = authEmailEventSchema.parse(event);
   const id = generateUuidV7();
-  const sealed = sealPayload(event, deps.env.OUTBOX_ENCRYPTION_KEY, id);
-  const aggregateType = event.type.startsWith("staff.") ? "staff_user" : "user";
+  const sealed = sealPayload(validated, deps.env.OUTBOX_ENCRYPTION_KEY, id);
+  const aggregateType = validated.type.startsWith("staff.") ? "staff_user" : "user";
   const db = tx ?? deps.prisma;
 
   await db.outboxEvent.create({
@@ -29,7 +30,7 @@ export async function enqueueAuthEmail(
       id,
       aggregateType,
       aggregateId,
-      eventType: event.type,
+      eventType: validated.type,
       payloadJson: { sealed },
       status: "PENDING",
     },

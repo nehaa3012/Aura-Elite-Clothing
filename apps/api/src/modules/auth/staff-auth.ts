@@ -8,7 +8,13 @@ import { createRateLimiter } from "../../middleware/rate-limit.js";
 import type { AuthDeps } from "./auth-deps.js";
 import { buildFrontendAuthUrl, enqueueAuthEmail, hashIp } from "./auth-email.js";
 import { CLIENT_IP_HEADER } from "./mount-auth.js";
-import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, passwordConfig } from "./password.js";
+import {
+  MAX_PASSWORD_LENGTH,
+  MIN_PASSWORD_LENGTH,
+  hashPassword,
+  passwordConfig,
+  verifyPassword,
+} from "./password.js";
 import { claimTotpCode } from "./totp-guard.js";
 
 export const STAFF_AUTH_BASE_PATH = "/api/v1/admin/auth";
@@ -73,6 +79,14 @@ async function resolveStaffIdForMfa(ctx: {
     return null;
   }
   return verification.value;
+}
+
+let dummyPasswordHashPromise: Promise<string> | null = null;
+function getDummyPasswordHash(): Promise<string> {
+  if (!dummyPasswordHashPromise) {
+    dummyPasswordHashPromise = hashPassword("aura-dummy-constant-timing-password!");
+  }
+  return dummyPasswordHashPromise;
 }
 
 export function createStaffAuth(deps: AuthDeps) {
@@ -213,21 +227,8 @@ export function createStaffAuth(deps: AuthDeps) {
           body["trustDevice"] = false;
         }
 
-        // Hide DISABLED status during password sign-in with the exact same 401 as wrong password.
-        if (ctx.path === "/sign-in/email" && normalizedEmail) {
-          const staff = await deps.prisma.staffUser.findUnique({
-            where: { email: normalizedEmail },
-            select: { status: true },
-          });
-          if (staff && staff.status !== "ACTIVE") {
-            throw new APIError("UNAUTHORIZED", {
-              code: "INVALID_EMAIL_OR_PASSWORD",
-              message: "Invalid email or password.",
-            });
-          }
-        }
-
-        // Email + IP rate limits (fail closed on Redis failure).
+        // Email + IP rate limits (fail closed on Redis failure) MUST run before checking account status
+        // so disabled accounts cannot be distinguished by missing 429 responses.
         if (EMAIL_RATE_LIMITED_PATHS.has(ctx.path)) {
           const clientIp = ctx.headers?.get(CLIENT_IP_HEADER) ?? "unknown";
           const ipKey = sha256Short(clientIp);
@@ -267,6 +268,26 @@ export function createStaffAuth(deps: AuthDeps) {
             throw new APIError("SERVICE_UNAVAILABLE", {
               code: "PROVIDER_UNAVAILABLE",
               message: "Authentication service is temporarily unavailable.",
+            });
+          }
+        }
+
+        // Hide DISABLED status during password sign-in with the exact same 401 and Argon2id work as unknown/wrong password.
+        if (ctx.path === "/sign-in/email" && normalizedEmail) {
+          const staff = await deps.prisma.staffUser.findUnique({
+            where: { email: normalizedEmail },
+            select: { status: true },
+          });
+          if (staff && staff.status !== "ACTIVE") {
+            const candidatePassword =
+              body && typeof body["password"] === "string" ? body["password"] : "";
+            const dummyHash = await getDummyPasswordHash();
+            await verifyPassword({ hash: dummyHash, password: candidatePassword }).catch(
+              () => false,
+            );
+            throw new APIError("UNAUTHORIZED", {
+              code: "INVALID_EMAIL_OR_PASSWORD",
+              message: "Invalid email or password.",
             });
           }
         }
