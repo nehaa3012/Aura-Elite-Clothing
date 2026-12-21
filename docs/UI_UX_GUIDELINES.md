@@ -1,5 +1,7 @@
 # Aura Elite Clothing — UI/UX Design System Guidelines
 
+> **Companion Specs (Experience Engineering Track):** See [CREATIVE_DIRECTION.md](CREATIVE_DIRECTION.md), [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md), [MOTION_SYSTEM.md](MOTION_SYSTEM.md), [THREE_D_ARCHITECTURE.md](THREE_D_ARCHITECTURE.md), and [PERFORMANCE_BUDGET.md](PERFORMANCE_BUDGET.md) for extended tokens, motion library ownership (ADR-014), 3D/360° progressive rendering, and visual budgets.
+
 ## 1. Visual Direction
 
 Two intentionally distinct interfaces sharing one token system (`packages/ui`):
@@ -58,9 +60,9 @@ Loaded via `next/font/google` (self-hosted at build time, `display: swap`, zero 
 
 ## 5. Motion & Interaction Principles
 
-- Powered by **Framer Motion**, wrapped in `<MotionConfig reducedMotion="user">`.
+- Layered motion architecture governed by **ADR-014** (`docs/MOTION_SYSTEM.md`): CSS transitions for micro-hovers, **Motion (`motion/react`)** wrapped in `<MotionConfig reducedMotion="user">` for React drawers/modals/transitions, **GSAP + ScrollTrigger** (`@gsap/react`) for scroll-scrubbed timelines and Flip fly-to-cart, optional desktop-only **Lenis**, and **R3F `useFrame`** for 3D motion.
 - Subtle, weighted editorial easing (`[0.22, 1, 0.36, 1]`, durations `200ms–450ms`).
-- Purposeful only: hero reveal, slide-over cart/filter drawers, image crossfade on color-swatch switch, accordion expand/collapse. Avoid parallax spam, bouncing buttons, or scroll-jacking.
+- Purposeful only: hero reveal, slide-over cart/filter drawers, image crossfade on color-swatch switch, accordion expand/collapse. Avoid parallax spam, bouncing buttons, or scroll-jacking that fights native touch/wheel physics.
 
 ---
 
