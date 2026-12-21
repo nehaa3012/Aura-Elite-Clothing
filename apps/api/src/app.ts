@@ -20,7 +20,7 @@ import {
 } from "./modules/auth/staff-auth.js";
 import { createHealthRouter, type HealthCheckDeps } from "./modules/health/health.routes.js";
 import { createMeRouter } from "./modules/me/me.routes.js";
-import type { StaffServiceDeps } from "./modules/staff/staff-account.service.js";
+import type { MediaServiceDeps } from "./modules/media/media.service.js";
 
 export interface CreateAppOptions {
   env: ApiEnv;
@@ -28,7 +28,7 @@ export interface CreateAppOptions {
   healthChecks: HealthCheckDeps;
   customerAuth?: CustomerAuth;
   staffAuth?: StaffAuth;
-  adminDeps?: StaffServiceDeps;
+  adminDeps?: MediaServiceDeps;
 }
 
 export function createApp({

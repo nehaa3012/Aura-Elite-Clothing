@@ -2,7 +2,8 @@ import { config as loadDotenv } from "dotenv";
 import { loadApiEnv } from "@aura/config";
 import { createPrismaClient, pingDatabase } from "@aura/db";
 import { createLogger } from "@aura/logger";
-import { createRedisClient } from "@aura/queue";
+import { createMediaValidationQueue, createRedisClient } from "@aura/queue";
+import { createS3StorageAdapter } from "@aura/storage";
 import { createApp } from "./app.js";
 import { createCustomerAuth } from "./modules/auth/customer-auth.js";
 import { createStaffAuth } from "./modules/auth/staff-auth.js";
@@ -19,6 +20,8 @@ const logger = createLogger({
 
 const prisma = createPrismaClient(env.DATABASE_URL);
 const redis = createRedisClient(env.REDIS_URL);
+const storage = createS3StorageAdapter(env);
+const mediaQueue = createMediaValidationQueue(redis);
 const customerAuth = createCustomerAuth({ env, prisma, redis, logger });
 const staffAuth = createStaffAuth({ env, prisma, redis, logger });
 
@@ -27,7 +30,7 @@ const app = createApp({
   logger,
   customerAuth,
   staffAuth,
-  adminDeps: { env, prisma, redis, logger, staffAuth },
+  adminDeps: { env, prisma, redis, logger, staffAuth, storage, mediaQueue },
   healthChecks: {
     pingDatabase: async () => {
       await pingDatabase(prisma);
@@ -53,7 +56,7 @@ async function shutdown(signal: string): Promise<void> {
   logger.info({ signal }, "Graceful shutdown initiated");
   server.close(async () => {
     try {
-      await Promise.allSettled([prisma.$disconnect(), redis.quit()]);
+      await Promise.allSettled([mediaQueue.close(), prisma.$disconnect(), redis.quit()]);
       logger.info("Shutdown completed cleanly");
       process.exit(0);
     } catch (err) {

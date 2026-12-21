@@ -1,4 +1,4 @@
-import { type JobsOptions } from "bullmq";
+import { Queue, type JobsOptions } from "bullmq";
 import { Redis } from "ioredis";
 
 export type { Redis };
@@ -33,6 +33,18 @@ export interface MediaCleanupJobData {
 
 export interface CatalogImportJobData {
   importJobId: string;
+}
+
+export interface MediaValidationQueue {
+  add(name: string, data: MediaValidationJobData, opts?: JobsOptions): Promise<unknown>;
+  close(): Promise<void>;
+}
+
+export function createMediaValidationQueue(connection: Redis): MediaValidationQueue {
+  return new Queue<MediaValidationJobData>(QUEUE_NAMES.IMAGE_PROCESSING, {
+    connection,
+    defaultJobOptions: DEFAULT_JOB_OPTIONS,
+  });
 }
 
 export const DEFAULT_JOB_OPTIONS: JobsOptions = {

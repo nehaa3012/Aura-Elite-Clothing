@@ -300,6 +300,9 @@ importers:
       '@aura/queue':
         specifier: workspace:*
         version: link:../../packages/queue
+      '@aura/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
       '@aura/utils':
         specifier: workspace:*
         version: link:../../packages/utils

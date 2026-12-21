@@ -5,17 +5,18 @@ import { createAttributesRouter } from "../attributes/attributes.routes.js";
 import { createAuditRouter } from "../audit/audit.routes.js";
 import { createCategoriesRouter } from "../categories/categories.routes.js";
 import { createCollectionsRouter } from "../collections/collections.routes.js";
+import { createMediaRouter } from "../media/media.routes.js";
+import type { MediaServiceDeps } from "../media/media.service.js";
 import { createProductsRouter, createVariantsRouter } from "../products/products.routes.js";
 import { createSizeGuidesRouter } from "../size-guides/size-guides.routes.js";
 import { createStaffRouter } from "../staff/staff.routes.js";
-import type { StaffServiceDeps } from "../staff/staff-account.service.js";
 
 /**
  * Every `/api/v1/admin/*` route (outside `/admin/auth/*`) MUST be mounted here
  * so none can bypass `Cache-Control: no-store`, strict `Origin` checking, or
  * active admin + MFA verification.
  */
-export function createAdminRouter(deps: StaffServiceDeps): Router {
+export function createAdminRouter(deps: MediaServiceDeps): Router {
   const router = Router();
 
   router.use((_req, res, next) => {
@@ -43,6 +44,7 @@ export function createAdminRouter(deps: StaffServiceDeps): Router {
   router.use("/size-guides", createSizeGuidesRouter(deps));
   router.use("/products", createProductsRouter(deps));
   router.use("/variants", createVariantsRouter(deps));
+  router.use("/media", createMediaRouter(deps));
 
   return router;
 }
