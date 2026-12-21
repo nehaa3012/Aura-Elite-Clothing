@@ -188,6 +188,36 @@ describe("catalog strict schemas", () => {
     ).toBe(false);
   });
 
+  it("validates createCsvImportBodySchema storageKey against path traversal and control chars", () => {
+    expect(
+      createCsvImportBodySchema.safeParse({ storageKey: "uploads/pending/import.csv" }).success,
+    ).toBe(true);
+    expect(createCsvImportBodySchema.safeParse({ storageKey: "catalog-2026.csv" }).success).toBe(
+      true,
+    );
+
+    const invalidKeys = [
+      "../secret",
+      "uploads/pending/../x.csv",
+      "uploads/./x.csv",
+      "/leading/slash.csv",
+      "uploads//double.csv",
+      "uploads/pending/",
+      "foo\\bar.csv",
+      "foo\0bar.csv",
+      "foo\nbar.csv",
+      "foo\x7fbar.csv",
+      "   ",
+    ];
+
+    for (const storageKey of invalidKeys) {
+      expect(
+        createCsvImportBodySchema.safeParse({ storageKey }).success,
+        `Expected storageKey ${JSON.stringify(storageKey)} to be rejected`,
+      ).toBe(false);
+    }
+  });
+
   it("parses publicProductsQuerySchema inStock='false' accurately as boolean false", () => {
     const parsed = publicProductsQuerySchema.parse({ inStock: "false", minPrice: "1000" });
     expect(parsed.inStock).toBe(false);

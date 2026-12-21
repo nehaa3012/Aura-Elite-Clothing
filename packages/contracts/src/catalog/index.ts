@@ -932,8 +932,32 @@ export type SearchSuggestResponse = z.infer<typeof searchSuggestResponseSchema>;
 // CSV Import / Export
 // =============================================================================
 
+function isSafeStorageKey(value: string): boolean {
+  if (
+    value.length === 0 ||
+    value.trim() !== value ||
+    value.startsWith("/") ||
+    value.includes("\\") ||
+    value.includes("//")
+  ) {
+    return false;
+  }
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) {
+      return false;
+    }
+  }
+  return value
+    .split("/")
+    .every((segment) => segment.length > 0 && segment !== "." && segment !== "..");
+}
+
 export const createCsvImportBodySchema = z.strictObject({
-  storageKey: z.string().trim().min(1).max(500),
+  storageKey: z.string().min(1).max(500).refine(isSafeStorageKey, {
+    message:
+      "storageKey must be a safe relative object key without traversal or control characters.",
+  }),
   originalFilename: z.string().trim().min(1).max(255).optional(),
 });
 
