@@ -315,6 +315,9 @@ importers:
       cors:
         specifier: ^2.8.5
         version: 2.8.6
+      csv-stringify:
+        specifier: ^6.9.0
+        version: 6.9.0
       dotenv:
         specifier: ^16.5.0
         version: 16.6.1
@@ -531,6 +534,9 @@ importers:
       bullmq:
         specifier: ^6.0.0
         version: 6.7.16(ioredis@5.11.1(supports-color@7.2.0))(pg@8.23.1)
+      csv-parse:
+        specifier: ^7.0.3
+        version: 7.0.3
       dotenv:
         specifier: ^16.5.0
         version: 16.6.1
@@ -653,12 +659,24 @@ importers:
         specifier: ^8.15.0
         version: 8.23.1
     devDependencies:
+      '@aura/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@aura/domain':
+        specifier: workspace:*
+        version: link:../domain
       '@aura/eslint-config':
         specifier: workspace:*
         version: link:../eslint-config
+      '@aura/storage':
+        specifier: workspace:*
+        version: link:../storage
       '@aura/typescript-config':
         specifier: workspace:*
         version: link:../typescript-config
+      '@aura/utils':
+        specifier: workspace:*
+        version: link:../utils
       '@types/node':
         specifier: ^22.15.0
         version: 22.20.8
@@ -2800,6 +2818,12 @@ packages:
 
   csstype@3.2.4:
     resolution: {integrity: sha512-PoKaoPzQapnEoqUSnHx1u6W6ku8CVEgKsnpmmzU3m1nwkidpPBQ8V/Zq2+bWNrsOKoKLwTGdbx6xF7BXP1zLVQ==}
+
+  csv-parse@7.0.3:
+    resolution: {integrity: sha512-YFd3QM/yo17vH91L1IOZuvl09zM0zEEtdfTcOCKWcMdM++MNaQSyp09slXyFCLaPXvHstQFx/xC8myiFHSMUvw==}
+
+  csv-stringify@6.9.0:
+    resolution: {integrity: sha512-6b3e29CILFfSQ2nDRuZMRROzQOpPuJ+s8zPB5H7eK5ncXBbFOyVuRLU5Sx/zAUmVri3Ly49GyC8NEme4SVSAbA==}
 
   d3-array@3.2.1:
     resolution: {integrity: sha512-gUY/qeHq/yNqqoCKNq4vtpFLdoCdvyNpWoC/KNjhGbhDuQpAM9sIQQKkXSNpXa9h5KySs/gzm7R88WkUutgwWQ==}
@@ -6297,6 +6321,10 @@ snapshots:
       which: 2.0.2
 
   csstype@3.2.4: {}
+
+  csv-parse@7.0.3: {}
+
+  csv-stringify@6.9.0: {}
 
   d3-array@3.2.1:
     dependencies:

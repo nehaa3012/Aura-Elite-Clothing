@@ -47,6 +47,18 @@ export function createMediaValidationQueue(connection: Redis): MediaValidationQu
   });
 }
 
+export interface CatalogImportQueue {
+  add(name: string, data: CatalogImportJobData, opts?: JobsOptions): Promise<unknown>;
+  close(): Promise<void>;
+}
+
+export function createCatalogImportQueue(connection: Redis): CatalogImportQueue {
+  return new Queue<CatalogImportJobData>(QUEUE_NAMES.CATALOG_IMPORT, {
+    connection,
+    defaultJobOptions: DEFAULT_JOB_OPTIONS,
+  });
+}
+
 export const DEFAULT_JOB_OPTIONS: JobsOptions = {
   attempts: 5,
   backoff: {

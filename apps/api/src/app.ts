@@ -22,7 +22,7 @@ import {
 } from "./modules/auth/staff-auth.js";
 import { createHealthRouter, type HealthCheckDeps } from "./modules/health/health.routes.js";
 import { createMeRouter } from "./modules/me/me.routes.js";
-import type { MediaServiceDeps } from "./modules/media/media.service.js";
+import type { CatalogImportServiceDeps } from "./modules/catalog-imports/catalog-imports.service.js";
 
 export interface CreateAppOptions {
   env: ApiEnv;
@@ -30,7 +30,7 @@ export interface CreateAppOptions {
   healthChecks: HealthCheckDeps;
   customerAuth?: CustomerAuth;
   staffAuth?: StaffAuth;
-  adminDeps?: MediaServiceDeps;
+  adminDeps?: CatalogImportServiceDeps;
   catalogDeps?: PublicCatalogDeps;
 }
 

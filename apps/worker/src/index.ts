@@ -6,10 +6,12 @@ import { createLogger } from "@aura/logger";
 import {
   QUEUE_NAMES,
   createWorkerRedisConnection,
+  type CatalogImportJobData,
   type MediaCleanupJobData,
   type MediaValidationJobData,
 } from "@aura/queue";
 import { createS3StorageAdapter } from "@aura/storage";
+import { processCatalogImportJob } from "./catalog/import-processor.js";
 import { processEmailOutboxJob, type OutboxEmailJobData } from "./email/processor.js";
 import { createEmailSender } from "./email/sender.js";
 import { cleanupStalePendingMedia } from "./media/cleanup.js";
@@ -95,6 +97,29 @@ mediaCleanupWorker.on("failed", (job, err) => {
   logger.error({ jobId: job?.id, err }, "Media cleanup worker job failed");
 });
 
+const catalogImportWorker = new Worker<CatalogImportJobData>(
+  QUEUE_NAMES.CATALOG_IMPORT,
+  async (job) => {
+    const isFinalAttempt = job.attemptsMade + 1 >= (job.opts.attempts ?? 1);
+    await processCatalogImportJob(
+      {
+        prisma,
+        storage,
+        redis: connection,
+        logger,
+        privateBucket: env.S3_PRIVATE_BUCKET,
+      },
+      job.data,
+      { isFinalAttempt },
+    );
+  },
+  { connection, concurrency: 1 },
+);
+
+catalogImportWorker.on("failed", (job, err) => {
+  logger.error({ jobId: job?.id, err }, "Catalog import worker job failed");
+});
+
 const stopOutbox = startOutboxRelay({
   prisma,
   emailQueue,
@@ -126,6 +151,7 @@ async function shutdown(signal: string): Promise<void> {
     emailWorker.close(),
     mediaWorker.close(),
     mediaCleanupWorker.close(),
+    catalogImportWorker.close(),
     emailQueue.close(),
     mediaCleanupQueue.close(),
     prisma.$disconnect(),
