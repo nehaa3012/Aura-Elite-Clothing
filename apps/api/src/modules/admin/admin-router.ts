@@ -5,6 +5,7 @@ import { createAttributesRouter } from "../attributes/attributes.routes.js";
 import { createAuditRouter } from "../audit/audit.routes.js";
 import { createCategoriesRouter } from "../categories/categories.routes.js";
 import { createCollectionsRouter } from "../collections/collections.routes.js";
+import { createInventoryRouter } from "../inventory/inventory.routes.js";
 import { createMediaRouter } from "../media/media.routes.js";
 import type { MediaServiceDeps } from "../media/media.service.js";
 import { createProductsRouter, createVariantsRouter } from "../products/products.routes.js";
@@ -45,6 +46,7 @@ export function createAdminRouter(deps: MediaServiceDeps): Router {
   router.use("/products", createProductsRouter(deps));
   router.use("/variants", createVariantsRouter(deps));
   router.use("/media", createMediaRouter(deps));
+  router.use("/inventory", createInventoryRouter(deps));
 
   return router;
 }

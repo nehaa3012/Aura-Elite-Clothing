@@ -7,6 +7,8 @@ import { stripQuery, type Logger } from "@aura/logger";
 import { createErrorHandler, notFoundHandler } from "./middleware/error-handler.js";
 import { getRequestId, requestIdMiddleware } from "./middleware/request-id.js";
 import { createAdminRouter } from "./modules/admin/admin-router.js";
+import { createPublicCatalogRouters } from "./modules/catalog-public/catalog-public.routes.js";
+import type { PublicCatalogDeps } from "./modules/catalog-public/catalog-public.service.js";
 import {
   CUSTOMER_ALLOWED_ROUTES,
   CUSTOMER_AUTH_BASE_PATH,
@@ -29,6 +31,7 @@ export interface CreateAppOptions {
   customerAuth?: CustomerAuth;
   staffAuth?: StaffAuth;
   adminDeps?: MediaServiceDeps;
+  catalogDeps?: PublicCatalogDeps;
 }
 
 export function createApp({
@@ -38,6 +41,7 @@ export function createApp({
   customerAuth,
   staffAuth,
   adminDeps,
+  catalogDeps,
 }: CreateAppOptions): Express {
   const app = express();
   app.disable("x-powered-by");
@@ -118,6 +122,19 @@ export function createApp({
   }
   if (adminDeps) {
     v1Router.use("/admin", adminCors, createAdminRouter(adminDeps));
+  }
+
+  const resolvedCatalogDeps =
+    catalogDeps ??
+    (adminDeps
+      ? { prisma: adminDeps.prisma, redis: adminDeps.redis, logger: adminDeps.logger }
+      : undefined);
+  if (resolvedCatalogDeps) {
+    const catalogRouters = createPublicCatalogRouters(resolvedCatalogDeps);
+    v1Router.use("/products", storefrontCors, catalogRouters.products);
+    v1Router.use("/categories", storefrontCors, catalogRouters.categories);
+    v1Router.use("/collections", storefrontCors, catalogRouters.collections);
+    v1Router.use("/search", storefrontCors, catalogRouters.search);
   }
 
   app.use("/api/v1", v1Router);
