@@ -76,6 +76,13 @@ function isUniqueConstraintError(err: unknown): boolean {
   return err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002";
 }
 
+class QuarantineObjectMissingError extends Error {
+  constructor() {
+    super("Uploaded media object was not found in quarantine storage");
+    this.name = "QuarantineObjectMissingError";
+  }
+}
+
 function isNoSuchKeyError(err: unknown): boolean {
   if (typeof err !== "object" || err === null) {
     return false;
@@ -84,13 +91,11 @@ function isNoSuchKeyError(err: unknown): boolean {
     name?: unknown;
     Code?: unknown;
     code?: unknown;
-    $metadata?: { httpStatusCode?: unknown };
   };
   return (
     candidate.name === "NoSuchKey" ||
     candidate.Code === "NoSuchKey" ||
-    candidate.code === "NoSuchKey" ||
-    candidate.$metadata?.httpStatusCode === 404
+    candidate.code === "NoSuchKey"
   );
 }
 
@@ -398,25 +403,33 @@ export async function processMediaValidationJob(
 
     const maxBytes = getMaxBytesForAssetType(row.assetType);
     if (maxBytes === null) {
-      shouldDeletePending = true;
       await rejectMediaAsset(
         deps.prisma,
         row.id,
         `Unsupported uploadable asset type: ${row.assetType}`,
       );
+      shouldDeletePending = true;
       return;
     }
 
-    const objectResult = await deps.storage.getObjectBytesWithLimit({
-      bucket: deps.privateBucket,
-      key: pendingKey,
-      maxBytes,
-    });
+    let objectResult;
+    try {
+      objectResult = await deps.storage.getObjectBytesWithLimit({
+        bucket: deps.privateBucket,
+        key: pendingKey,
+        maxBytes,
+      });
+    } catch (err) {
+      if (isNoSuchKeyError(err)) {
+        throw new QuarantineObjectMissingError();
+      }
+      throw err;
+    }
 
     const validation = await validateMediaAssetPayload(deps, row, objectResult.body);
     if (!validation.ok) {
-      shouldDeletePending = true;
       await rejectMediaAsset(deps.prisma, row.id, validation.error);
+      shouldDeletePending = true;
       deps.logger.info({ mediaAssetId, reason: validation.error }, "MediaAsset rejected");
       return;
     }
@@ -491,23 +504,22 @@ export async function processMediaValidationJob(
     }
   } catch (err) {
     if (err instanceof StorageObjectTooLargeError) {
-      shouldDeletePending = true;
       await rejectMediaAsset(deps.prisma, mediaAssetId, err.message);
+      shouldDeletePending = true;
       deps.logger.info({ mediaAssetId, reason: err.message }, "Oversized MediaAsset rejected");
       return;
     }
-    if (isNoSuchKeyError(err)) {
+    if (err instanceof QuarantineObjectMissingError) {
+      await rejectMediaAsset(deps.prisma, mediaAssetId, err.message);
       shouldDeletePending = true;
-      const reason = "Uploaded media object was not found in quarantine storage";
-      await rejectMediaAsset(deps.prisma, mediaAssetId, reason);
-      deps.logger.info({ mediaAssetId }, reason);
+      deps.logger.info({ mediaAssetId }, err.message);
       return;
     }
     if (isUniqueConstraintError(err)) {
-      shouldDeletePending = true;
       const reason =
         "Duplicate media asset with identical content already exists for this product and role";
       await rejectMediaAsset(deps.prisma, mediaAssetId, reason);
+      shouldDeletePending = true;
       deps.logger.info({ mediaAssetId }, reason);
       return;
     }
@@ -518,8 +530,8 @@ export async function processMediaValidationJob(
     );
 
     if (isFinalAttempt) {
-      shouldDeletePending = true;
       await rejectMediaAsset(deps.prisma, mediaAssetId, GENERIC_PROCESSING_ERROR);
+      shouldDeletePending = true;
       return;
     }
 

@@ -783,4 +783,156 @@ describe("media validation processor and cleanup (Postgres + Redis)", () => {
     expect(storage.deleteCalls).toHaveLength(1);
     expect(await redis.get(`media:validate:${mediaAssetId}`)).toBeNull();
   });
+
+  it("treats NoSuchBucket (HTTP 404) and putImmutableObject NoSuchKey as transient without deleting pendingKey", async () => {
+    const productId = generateUuidV7();
+    const bucketErrId = generateUuidV7();
+    const bucketErrKey = `uploads/pending/${bucketErrId}.jpg`;
+    storage.seed(PRIVATE_BUCKET, bucketErrKey, Buffer.from("bytes"), "image/jpeg");
+    await prisma.mediaAsset.create({
+      data: {
+        id: bucketErrId,
+        storageKey: bucketErrKey,
+        assetType: "IMAGE",
+        mimeType: "image/jpeg",
+        sizeBytes: 5n,
+        validationStatus: "PROCESSING",
+      },
+    });
+
+    const noSuchBucketStorage: StorageProvider = {
+      createPresignedPut: (input) => storage.createPresignedPut(input),
+      async getObjectBytesWithLimit() {
+        const err = Object.assign(new Error("The specified bucket does not exist"), {
+          name: "NoSuchBucket",
+          Code: "NoSuchBucket",
+          $metadata: { httpStatusCode: 404 },
+        });
+        throw err;
+      },
+      putImmutableObject: (input) => storage.putImmutableObject(input),
+      deleteObject: (input) => storage.deleteObject(input),
+      getPublicUrl: (key) => storage.getPublicUrl(key),
+    };
+
+    await expect(
+      processMediaValidationJob(
+        {
+          prisma,
+          storage: noSuchBucketStorage,
+          redis,
+          logger: silentLogger,
+          publicBucket: PUBLIC_BUCKET,
+          privateBucket: PRIVATE_BUCKET,
+        },
+        { mediaAssetId: bucketErrId, productId, role: "GALLERY_PRIMARY" },
+        { isFinalAttempt: false },
+      ),
+    ).rejects.toThrow("The specified bucket does not exist");
+
+    const bucketRow = await prisma.mediaAsset.findUniqueOrThrow({ where: { id: bucketErrId } });
+    expect(bucketRow.validationStatus).toBe("PROCESSING");
+    expect(bucketRow.validationError).toBeNull();
+    expect(storage.has(PRIVATE_BUCKET, bucketErrKey)).toBe(true);
+    expect(storage.deleteCalls).toHaveLength(0);
+
+    // NoSuchKey thrown during putImmutableObject (not getObjectBytesWithLimit) must also be transient
+    const putErrId = generateUuidV7();
+    const putErrKey = `uploads/pending/${putErrId}.png`;
+    const png = await sharp({
+      create: { width: 16, height: 16, channels: 3, background: { r: 10, g: 20, b: 30 } },
+    })
+      .png()
+      .toBuffer();
+    storage.seed(PRIVATE_BUCKET, putErrKey, png, "image/png");
+    await prisma.mediaAsset.create({
+      data: {
+        id: putErrId,
+        storageKey: putErrKey,
+        assetType: "IMAGE",
+        mimeType: "image/png",
+        sizeBytes: BigInt(png.byteLength),
+        validationStatus: "PROCESSING",
+      },
+    });
+
+    const putNoSuchKeyStorage: StorageProvider = {
+      createPresignedPut: (input) => storage.createPresignedPut(input),
+      getObjectBytesWithLimit: (input) => storage.getObjectBytesWithLimit(input),
+      async putImmutableObject() {
+        const err = new Error("Unexpected NoSuchKey on public bucket write");
+        err.name = "NoSuchKey";
+        throw err;
+      },
+      deleteObject: (input) => storage.deleteObject(input),
+      getPublicUrl: (key) => storage.getPublicUrl(key),
+    };
+
+    await expect(
+      processMediaValidationJob(
+        {
+          prisma,
+          storage: putNoSuchKeyStorage,
+          redis,
+          logger: silentLogger,
+          publicBucket: PUBLIC_BUCKET,
+          privateBucket: PRIVATE_BUCKET,
+        },
+        { mediaAssetId: putErrId, productId, role: "GALLERY_PRIMARY" },
+        { isFinalAttempt: false },
+      ),
+    ).rejects.toThrow("Unexpected NoSuchKey on public bucket write");
+
+    const putRow = await prisma.mediaAsset.findUniqueOrThrow({ where: { id: putErrId } });
+    expect(putRow.validationStatus).toBe("PROCESSING");
+    expect(putRow.validationError).toBeNull();
+    expect(storage.has(PRIVATE_BUCKET, putErrKey)).toBe(true);
+    expect(storage.deleteCalls).toHaveLength(0);
+  });
+
+  it("does not delete pendingKey if persisting REJECTED throws a DB error", async () => {
+    const productId = generateUuidV7();
+    const mediaAssetId = generateUuidV7();
+    const pendingKey = `uploads/pending/${mediaAssetId}.jpg`;
+
+    storage.seed(PRIVATE_BUCKET, pendingKey, Buffer.from("<html>bad</html>"), "image/jpeg");
+    await prisma.mediaAsset.create({
+      data: {
+        id: mediaAssetId,
+        storageKey: pendingKey,
+        assetType: "IMAGE",
+        mimeType: "image/jpeg",
+        sizeBytes: 16n,
+        validationStatus: "PROCESSING",
+      },
+    });
+
+    const failingPrisma = {
+      mediaAsset: {
+        findUnique: (args: Parameters<PrismaClient["mediaAsset"]["findUnique"]>[0]) =>
+          prisma.mediaAsset.findUnique(args),
+        updateMany: async () => {
+          throw new Error("DB connection reset");
+        },
+      },
+    } as unknown as PrismaClient;
+
+    await expect(
+      processMediaValidationJob(
+        {
+          prisma: failingPrisma,
+          storage,
+          redis,
+          logger: silentLogger,
+          publicBucket: PUBLIC_BUCKET,
+          privateBucket: PRIVATE_BUCKET,
+        },
+        { mediaAssetId, productId, role: "GALLERY_PRIMARY" },
+      ),
+    ).rejects.toThrow("DB connection reset");
+
+    expect(storage.has(PRIVATE_BUCKET, pendingKey)).toBe(true);
+    expect(storage.deleteCalls).toHaveLength(0);
+    expect(await redis.get(`media:validate:${mediaAssetId}`)).toBeNull();
+  });
 });
