@@ -1,7 +1,12 @@
 import { Router } from "express";
 import { requireOrigin } from "../../middleware/origin-check.js";
 import { getStaff, requireStaff } from "../../middleware/require-staff.js";
+import { createAttributesRouter } from "../attributes/attributes.routes.js";
 import { createAuditRouter } from "../audit/audit.routes.js";
+import { createCategoriesRouter } from "../categories/categories.routes.js";
+import { createCollectionsRouter } from "../collections/collections.routes.js";
+import { createProductsRouter, createVariantsRouter } from "../products/products.routes.js";
+import { createSizeGuidesRouter } from "../size-guides/size-guides.routes.js";
 import { createStaffRouter } from "../staff/staff.routes.js";
 import type { StaffServiceDeps } from "../staff/staff-account.service.js";
 
@@ -32,6 +37,12 @@ export function createAdminRouter(deps: StaffServiceDeps): Router {
 
   router.use("/staff", createStaffRouter(deps));
   router.use("/audit-logs", createAuditRouter(deps));
+  router.use("/categories", createCategoriesRouter(deps));
+  router.use("/collections", createCollectionsRouter(deps));
+  router.use("/attributes", createAttributesRouter(deps));
+  router.use("/size-guides", createSizeGuidesRouter(deps));
+  router.use("/products", createProductsRouter(deps));
+  router.use("/variants", createVariantsRouter(deps));
 
   return router;
 }
