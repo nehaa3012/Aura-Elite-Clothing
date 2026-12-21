@@ -62,6 +62,40 @@ function assertAllExist(requested: string[], found: string[], label: string): vo
   }
 }
 
+function toProductAuditSnapshot(dto: AdminProductDetail) {
+  return {
+    id: dto.id,
+    title: dto.title,
+    subtitle: dto.subtitle,
+    slug: dto.slug,
+    description: dto.description,
+    genderTarget: dto.genderTarget,
+    fitType: dto.fitType,
+    fabricComposition: dto.fabricComposition,
+    gsm: dto.gsm,
+    washCare: dto.washCare,
+    modelMeasurements: dto.modelMeasurements,
+    genericName: dto.genericName,
+    hsnCode: dto.hsnCode,
+    countryOfOrigin: dto.countryOfOrigin,
+    manufacturerDetails: dto.manufacturerDetails,
+    netQuantity: dto.netQuantity,
+    baseMrpPaise: dto.baseMrpPaise,
+    baseSellingPricePaise: dto.baseSellingPricePaise,
+    currency: dto.currency,
+    isReturnable: dto.isReturnable,
+    returnWindowDays: dto.returnWindowDays,
+    sizeGuideId: dto.sizeGuideId,
+    status: dto.status,
+    seoTitle: dto.seoTitle,
+    seoDescription: dto.seoDescription,
+    categoryIds: dto.categoryIds,
+    primaryCategoryId: dto.primaryCategoryId,
+    collectionIds: dto.collectionIds,
+    tagIds: dto.tagIds,
+  };
+}
+
 export async function listAdminProducts(
   deps: StaffServiceDeps,
   query: AdminProductsQuery,
@@ -181,17 +215,7 @@ export async function createProduct(
         action: "product.created",
         entityType: "product",
         entityId: id,
-        after: {
-          id: dto.id,
-          title: dto.title,
-          slug: dto.slug,
-          status: dto.status,
-          baseMrpPaise: dto.baseMrpPaise,
-          baseSellingPricePaise: dto.baseSellingPricePaise,
-          categoryIds: dto.categoryIds,
-          collectionIds: dto.collectionIds,
-          tagIds: dto.tagIds,
-        },
+        after: toProductAuditSnapshot(dto),
         ipHash: audit.ipHash,
         requestId: audit.requestId,
       });
@@ -361,24 +385,8 @@ export async function updateProduct(
         action: "product.updated",
         entityType: "product",
         entityId: id,
-        before: {
-          title: beforeDto.title,
-          slug: beforeDto.slug,
-          hsnCode: beforeDto.hsnCode,
-          baseMrpPaise: beforeDto.baseMrpPaise,
-          baseSellingPricePaise: beforeDto.baseSellingPricePaise,
-          categoryIds: beforeDto.categoryIds,
-          primaryCategoryId: beforeDto.primaryCategoryId,
-        },
-        after: {
-          title: afterDto.title,
-          slug: afterDto.slug,
-          hsnCode: afterDto.hsnCode,
-          baseMrpPaise: afterDto.baseMrpPaise,
-          baseSellingPricePaise: afterDto.baseSellingPricePaise,
-          categoryIds: afterDto.categoryIds,
-          primaryCategoryId: afterDto.primaryCategoryId,
-        },
+        before: toProductAuditSnapshot(beforeDto),
+        after: toProductAuditSnapshot(afterDto),
         ipHash: audit.ipHash,
         requestId: audit.requestId,
       });
@@ -528,8 +536,15 @@ export async function generateVariants(
         });
       }
 
-      // Guard 2: auto-initialize default-warehouse inventory_levels rows with 0 in the same tx.
+      // Guard 2: fail fast if no default warehouse exists; initialize inventory_levels rows with 0 in the same tx.
       const defaultWarehouse = await findDefaultWarehouseTx(tx);
+      if (!defaultWarehouse) {
+        throw new AppError({
+          statusCode: 409,
+          code: "CONFLICT",
+          message: "No default warehouse is configured for inventory initialization.",
+        });
+      }
       const createdVariantIds: string[] = [];
       const inventoryRows: Prisma.InventoryLevelCreateManyInput[] = [];
 
@@ -560,16 +575,14 @@ export async function generateVariants(
           combo.attributeValues,
         );
 
-        if (defaultWarehouse) {
-          inventoryRows.push({
-            id: generateUuidV7(),
-            warehouseId: defaultWarehouse.id,
-            variantId,
-            onHandSellable: 0,
-            reserved: 0,
-            damaged: 0,
-          });
-        }
+        inventoryRows.push({
+          id: generateUuidV7(),
+          warehouseId: defaultWarehouse.id,
+          variantId,
+          onHandSellable: 0,
+          reserved: 0,
+          damaged: 0,
+        });
       }
 
       await createInventoryLevelsTx(tx, inventoryRows);
@@ -586,7 +599,7 @@ export async function generateVariants(
           count: dtos.length,
           variantIds: createdVariantIds,
           skus: dtos.map((v) => v.sku),
-          defaultWarehouseId: defaultWarehouse?.id ?? null,
+          defaultWarehouseId: defaultWarehouse.id,
         },
         ipHash: audit.ipHash,
         requestId: audit.requestId,

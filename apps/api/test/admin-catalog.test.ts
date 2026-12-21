@@ -661,8 +661,47 @@ describe("admin catalog CRUD, variant generator, and publish gate API", () => {
     expect(dupSkuRes.status).toBe(409);
   });
 
+  it("fails fast with 409 CONFLICT when generating variants without a default warehouse", async () => {
+    const admin = await createActiveAdmin(ctx, adminDeps, app, { email: "nowh@auraelite.local" });
+    const { colorAttr, black } = await seedColorAndSize(admin.cookie);
+
+    const prodRes = await request(app)
+      .post("/api/v1/admin/products")
+      .set("Origin", ADMIN_ORIGIN)
+      .set("Cookie", admin.cookie)
+      .send({
+        title: "No Warehouse Shirt",
+        baseMrpPaise: 299900,
+        baseSellingPricePaise: 249900,
+      });
+    expect(prodRes.status).toBe(201);
+    const product = adminProductDetailSchema.parse(prodRes.body);
+
+    const genRes = await request(app)
+      .post(`/api/v1/admin/products/${product.id}/variants/generate`)
+      .set("Origin", ADMIN_ORIGIN)
+      .set("Cookie", admin.cookie)
+      .send({
+        combinations: [
+          {
+            sku: "AURA-NOWH-BLK",
+            titleSuffix: "Obsidian Black",
+            mrpPaise: 299900,
+            sellingPricePaise: 249900,
+            weightGrams: 300,
+            attributeValues: [{ attributeId: colorAttr.id, attributeValueId: black.id }],
+          },
+        ],
+      });
+    expect(genRes.status).toBe(409);
+    expect(genRes.body.error.code).toBe("CONFLICT");
+    expect(String(genRes.body.error.message)).toMatch(/default warehouse/i);
+    expect(await ctx.prisma.productVariant.count({ where: { productId: product.id } })).toBe(0);
+  });
+
   it("enforces publish gate (422 PUBLISH_INCOMPLETE), allows 2D-only publish without 3D, and emits outbox_events + audit_logs", async () => {
     const admin = await createActiveAdmin(ctx, adminDeps, app, { email: "pub@auraelite.local" });
+    await seedDefaultWarehouse();
     const { colorAttr, black } = await seedColorAndSize(admin.cookie);
 
     const catRes = await request(app)
@@ -721,6 +760,7 @@ describe("admin catalog CRUD, variant generator, and publish gate API", () => {
         genericName: "Men's Linen Shirt",
         manufacturerDetails: "Aura Elite Atelier Pvt Ltd, Bengaluru",
         netQuantity: "1 N",
+        returnWindowDays: 14,
         categoryIds: [cat.id],
         primaryCategoryId: cat.id,
       });
@@ -862,13 +902,12 @@ describe("admin catalog CRUD, variant generator, and publish gate API", () => {
     expect(repubArchived.status).toBe(409);
     expect(repubArchived.body.error.code).toBe("INVALID_STATE_TRANSITION");
 
-    // Audit rows written for publish, unpublish, and archive
-    const actions = (
-      await ctx.prisma.auditLog.findMany({
-        where: { entityType: "product", entityId: product.id },
-        select: { action: true },
-      })
-    ).map((r) => r.action);
+    // Audit rows written for create, update (full compliance/policy snapshot diff), publish, unpublish, and archive
+    const productAudits = await ctx.prisma.auditLog.findMany({
+      where: { entityType: "product", entityId: product.id },
+      select: { action: true, beforeJson: true, afterJson: true },
+    });
+    const actions = productAudits.map((r) => r.action);
     expect(actions).toEqual(
       expect.arrayContaining([
         "product.created",
@@ -879,5 +918,31 @@ describe("admin catalog CRUD, variant generator, and publish gate API", () => {
         "product.archived",
       ]),
     );
+
+    const createdAudit = productAudits.find((r) => r.action === "product.created");
+    expect(createdAudit?.afterJson).toMatchObject({
+      title: "Atelier Linen Shirt",
+      manufacturerDetails: null,
+      returnWindowDays: null,
+      isReturnable: true,
+      countryOfOrigin: "IN",
+      status: "DRAFT",
+    });
+
+    const updatedAudit = productAudits.find((r) => r.action === "product.updated");
+    expect(updatedAudit?.beforeJson).toMatchObject({
+      manufacturerDetails: null,
+      returnWindowDays: null,
+      genericName: null,
+      netQuantity: null,
+    });
+    expect(updatedAudit?.afterJson).toMatchObject({
+      manufacturerDetails: "Aura Elite Atelier Pvt Ltd, Bengaluru",
+      returnWindowDays: 14,
+      genericName: "Men's Linen Shirt",
+      netQuantity: "1 N",
+      categoryIds: [cat.id],
+      primaryCategoryId: cat.id,
+    });
   });
 });
