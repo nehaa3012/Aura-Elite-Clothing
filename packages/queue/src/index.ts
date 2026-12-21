@@ -13,11 +13,27 @@ export const QUEUE_NAMES = {
   SHIPMENT_TRACKING: "shipment-tracking",
   REFUND_RECONCILIATION: "refund-reconciliation",
   IMAGE_PROCESSING: "image-processing",
+  MEDIA_CLEANUP: "media-cleanup",
+  CATALOG_IMPORT: "catalog-import",
   CART_ABANDONMENT: "cart-abandonment",
   ANALYTICS: "analytics",
 } as const;
 
 export type QueueName = (typeof QUEUE_NAMES)[keyof typeof QUEUE_NAMES];
+
+export interface MediaValidationJobData {
+  mediaAssetId: string;
+  productId: string;
+  role: string;
+}
+
+export interface MediaCleanupJobData {
+  triggeredAt?: string;
+}
+
+export interface CatalogImportJobData {
+  importJobId: string;
+}
 
 export const DEFAULT_JOB_OPTIONS: JobsOptions = {
   attempts: 5,
