@@ -50,3 +50,36 @@ export function formatInrFromPaise(paise: number, options?: { showPaise?: boolea
     maximumFractionDigits: showDecimals ? 2 : 0,
   }).format(rupees);
 }
+
+const MAX_SAFE_BIGINT = BigInt(Number.MAX_SAFE_INTEGER);
+const MIN_SAFE_BIGINT = BigInt(Number.MIN_SAFE_INTEGER);
+
+/**
+ * Converts a PostgreSQL BIGINT (returned as JS bigint by Prisma 7) or number
+ * to a safe JavaScript integer, throwing RangeError if precision would be lost.
+ */
+export function toSafeInteger(value: bigint | number, label = "value"): number {
+  if (typeof value === "bigint") {
+    if (value > MAX_SAFE_BIGINT || value < MIN_SAFE_BIGINT) {
+      throw new RangeError(`${label} exceeds Number.MAX_SAFE_INTEGER: ${value.toString()}`);
+    }
+    return Number(value);
+  }
+  if (!Number.isSafeInteger(value)) {
+    throw new RangeError(`${label} is not a safe integer: ${String(value)}`);
+  }
+  return value;
+}
+
+const CSV_FORMULA_PREFIX_PATTERN = /^[=+\-@\t\r]/;
+
+/**
+ * Neutralizes spreadsheet formula injection (CWE-1236) by prefixing cells
+ * that start with =, +, -, @, tab, or carriage return with a single quote.
+ */
+export function escapeCsvCell(value: string): string {
+  if (CSV_FORMULA_PREFIX_PATTERN.test(value)) {
+    return `'${value}`;
+  }
+  return value;
+}

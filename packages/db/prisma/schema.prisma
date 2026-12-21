@@ -1,6 +1,7 @@
 // Aura Elite Clothing — Prisma 7 Schema
 // Phase 1: store_settings, outbox_events
 // Phase 2: Better Auth separate customer & staff tables + append-only audit_logs
+// Phase 3: Catalog, Size Guides, Dynamic Attributes, Media Assets / Color-scoped Product Media, Warehouses, Inventory & Import Jobs
 
 generator client {
   provider               = "prisma-client"
@@ -138,8 +139,11 @@ model StaffUser {
   updatedAt        DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
   sessions         StaffSession[]
   accounts         StaffAccount[]
-  twoFactor        StaffTwoFactor?
-  auditLogs        AuditLog[]
+  twoFactor          StaffTwoFactor?
+  auditLogs          AuditLog[]
+  inventoryMovements InventoryMovement[] @relation("InventoryMovementActor")
+  stockAdjustments   StockAdjustment[]   @relation("StockAdjustmentApprover")
+  importJobs         ImportJob[]         @relation("ImportJobRequester")
 
   @@map("staff_users")
 }
@@ -226,4 +230,524 @@ model AuditLog {
   @@index([entityType, entityId, createdAt(sort: Desc)])
   @@index([actorStaffId, createdAt(sort: Desc)])
   @@map("audit_logs")
+}
+
+// =============================================================================
+// Phase 3: Catalog, Variants, Size Guides, Media & Inventory
+// =============================================================================
+
+enum SizeUnit {
+  CM
+  INCH
+
+  @@map("size_unit")
+}
+
+enum ProductStatus {
+  DRAFT
+  ACTIVE
+  UNPUBLISHED
+  ARCHIVED
+
+  @@map("product_status")
+}
+
+enum AttributeDisplayType {
+  TEXT
+  SWATCH
+  SIZE_BUTTON
+
+  @@map("attribute_display_type")
+}
+
+enum MediaAssetType {
+  IMAGE
+  VIDEO
+  GLB_MODEL
+  USDZ_MODEL
+  SEQUENCE_MANIFEST
+  TEXTURE_MAP
+  ENVIRONMENT_HDR
+
+  @@map("media_asset_type")
+}
+
+enum MediaLodTier {
+  HERO
+  STANDARD
+  MOBILE
+
+  @@map("media_lod_tier")
+}
+
+enum MediaValidationStatus {
+  PENDING
+  PROCESSING
+  READY
+  REJECTED
+
+  @@map("media_validation_status")
+}
+
+enum ProductMediaRole {
+  GALLERY_PRIMARY
+  GALLERY_SECONDARY
+  HOVER_ALT
+  RACK_THUMBNAIL
+  HERO_3D
+  TURNTABLE_360
+  POSTER_FALLBACK
+  LOOKBOOK_VIDEO
+  SWATCH_TEXTURE
+  FABRIC_MACRO
+
+  @@map("product_media_role")
+}
+
+enum InventoryMovementType {
+  RECEIVE
+  RESERVE
+  RELEASE
+  COMMIT_SALE
+  SHIP
+  RETURN_RESTOCK
+  RETURN_DAMAGED
+  ADJUSTMENT_IN
+  ADJUSTMENT_OUT
+  RTO_RESTOCK
+
+  @@map("inventory_movement_type")
+}
+
+enum InventoryReservationStatus {
+  ACTIVE
+  COMMITTED
+  RELEASED
+  EXPIRED
+  CONSUMED
+
+  @@map("inventory_reservation_status")
+}
+
+enum StockBucket {
+  SELLABLE
+  DAMAGED
+
+  @@map("stock_bucket")
+}
+
+enum ImportJobStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  COMPLETED_WITH_ERRORS
+  FAILED
+
+  @@map("import_job_status")
+}
+
+model Category {
+  id             String            @id @db.Uuid
+  parentId       String?           @map("parent_id") @db.Uuid
+  parent         Category?         @relation("CategoryHierarchy", fields: [parentId], references: [id], onDelete: SetNull)
+  children       Category[]        @relation("CategoryHierarchy")
+  name           String            @db.VarChar(120)
+  slug           String            @unique @db.VarChar(140)
+  description    String?
+  imageUrl       String?           @map("image_url")
+  defaultHsnCode String?           @map("default_hsn_code") @db.VarChar(10)
+  sortOrder      Int               @default(0) @map("sort_order")
+  isActive       Boolean           @default(true) @map("is_active")
+  seoTitle       String?           @map("seo_title") @db.VarChar(160)
+  seoDescription String?           @map("seo_description") @db.VarChar(320)
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+  products       ProductCategory[]
+
+  @@index([parentId, sortOrder])
+  @@map("categories")
+}
+
+model Collection {
+  id             String              @id @db.Uuid
+  name           String              @db.VarChar(120)
+  slug           String              @unique @db.VarChar(140)
+  description    String?
+  bannerUrl      String?             @map("banner_url")
+  startsAt       DateTime?           @map("starts_at") @db.Timestamptz(6)
+  endsAt         DateTime?           @map("ends_at") @db.Timestamptz(6)
+  isActive       Boolean             @default(true) @map("is_active")
+  seoTitle       String?             @map("seo_title") @db.VarChar(160)
+  seoDescription String?             @map("seo_description") @db.VarChar(320)
+  createdAt      DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+  products       CollectionProduct[]
+
+  @@index([isActive, startsAt, endsAt])
+  @@map("collections")
+}
+
+model SizeGuide {
+  id           String                 @id @db.Uuid
+  name         String                 @unique @db.VarChar(120)
+  unit         SizeUnit               @default(INCH)
+  notes        String?
+  garmentType  String                 @map("garment_type") @db.VarChar(60)
+  createdAt    DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
+  measurements SizeGuideMeasurement[]
+  products     Product[]
+
+  @@map("size_guides")
+}
+
+model SizeGuideMeasurement {
+  id          String    @id @db.Uuid
+  sizeGuideId String    @map("size_guide_id") @db.Uuid
+  sizeGuide   SizeGuide @relation(fields: [sizeGuideId], references: [id], onDelete: Cascade)
+  sizeLabel   String    @map("size_label") @db.VarChar(20)
+  chestIn     Decimal?  @map("chest_in") @db.Decimal(5, 2)
+  shoulderIn  Decimal?  @map("shoulder_in") @db.Decimal(5, 2)
+  lengthIn    Decimal?  @map("length_in") @db.Decimal(5, 2)
+  waistIn     Decimal?  @map("waist_in") @db.Decimal(5, 2)
+  hipIn       Decimal?  @map("hip_in") @db.Decimal(5, 2)
+  inseamIn    Decimal?  @map("inseam_in") @db.Decimal(5, 2)
+  sortOrder   Int       @default(0) @map("sort_order")
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([sizeGuideId, sizeLabel])
+  @@map("size_guide_measurements")
+}
+
+model Attribute {
+  id            String                  @id @db.Uuid
+  code          String                  @unique @db.VarChar(40)
+  name          String                  @db.VarChar(80)
+  displayType   AttributeDisplayType    @map("display_type")
+  isVariantAxis Boolean                 @default(true) @map("is_variant_axis")
+  sortOrder     Int                     @default(0) @map("sort_order")
+  createdAt     DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime                @updatedAt @map("updated_at") @db.Timestamptz(6)
+  values        AttributeValue[]
+  variantValues VariantAttributeValue[]
+
+  @@map("attributes")
+}
+
+model AttributeValue {
+  id               String                  @id @db.Uuid
+  attributeId      String                  @map("attribute_id") @db.Uuid
+  attribute        Attribute               @relation(fields: [attributeId], references: [id], onDelete: Cascade)
+  code             String                  @db.VarChar(60)
+  label            String                  @db.VarChar(80)
+  swatchHex        String?                 @map("swatch_hex") @db.Char(7)
+  sortOrder        Int                     @default(0) @map("sort_order")
+  createdAt        DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime                @updatedAt @map("updated_at") @db.Timestamptz(6)
+  variantValues    VariantAttributeValue[]
+  colorScopedMedia ProductMedia[]          @relation("ProductMediaColorValue")
+
+  @@unique([attributeId, code])
+  @@map("attribute_values")
+}
+
+model Product {
+  id                    String                    @id @db.Uuid
+  title                 String                    @db.VarChar(200)
+  slug                  String                    @unique @db.VarChar(220)
+  subtitle              String?                   @db.VarChar(200)
+  description           String                    @default("")
+  status                ProductStatus             @default(DRAFT)
+  genderTarget          String?                   @map("gender_target") @db.VarChar(30)
+  fitType               String?                   @map("fit_type") @db.VarChar(50)
+  fabricComposition     String?                   @map("fabric_composition") @db.VarChar(200)
+  gsm                   Int?
+  washCare              String?                   @map("wash_care")
+  modelMeasurements     String?                   @map("model_measurements") @db.VarChar(200)
+  genericName           String?                   @map("generic_name") @db.VarChar(120)
+  hsnCode               String?                   @map("hsn_code") @db.VarChar(10)
+  countryOfOrigin       String                    @default("IN") @map("country_of_origin") @db.Char(2)
+  manufacturerDetails   String?                   @map("manufacturer_details")
+  netQuantity           String?                   @map("net_quantity") @db.VarChar(40)
+  baseMrpPaise          BigInt                    @map("base_mrp_paise")
+  baseSellingPricePaise BigInt                    @map("base_selling_price_paise")
+  currency              String                    @default("INR") @db.Char(3)
+  isReturnable          Boolean                   @default(true) @map("is_returnable")
+  returnWindowDays      Int?                      @map("return_window_days")
+  sizeGuideId           String?                   @map("size_guide_id") @db.Uuid
+  sizeGuide             SizeGuide?                @relation(fields: [sizeGuideId], references: [id], onDelete: SetNull)
+  publishedAt           DateTime?                 @map("published_at") @db.Timestamptz(6)
+  archivedAt            DateTime?                 @map("archived_at") @db.Timestamptz(6)
+  seoTitle              String?                   @map("seo_title") @db.VarChar(160)
+  seoDescription        String?                   @map("seo_description") @db.VarChar(320)
+  searchVector          Unsupported("tsvector")?  @map("search_vector")
+  createdAt             DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  variants              ProductVariant[]
+  categories            ProductCategory[]
+  collections           CollectionProduct[]
+  tags                  ProductTag[]
+  media                 ProductMedia[]
+
+  @@index([status, publishedAt(sort: Desc)])
+  @@index([searchVector], type: Gin, map: "products_search_vector_gin_idx")
+  @@index([title(ops: raw("gin_trgm_ops"))], type: Gin, map: "products_title_trgm_idx")
+  @@map("products")
+}
+
+model ProductCategory {
+  productId  String   @map("product_id") @db.Uuid
+  categoryId String   @map("category_id") @db.Uuid
+  isPrimary  Boolean  @default(false) @map("is_primary")
+  product    Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  category   Category @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+
+  @@id([productId, categoryId])
+  @@index([categoryId])
+  @@map("product_categories")
+}
+
+model CollectionProduct {
+  collectionId String     @map("collection_id") @db.Uuid
+  productId    String     @map("product_id") @db.Uuid
+  sortOrder    Int        @default(0) @map("sort_order")
+  collection   Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  product      Product    @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@id([collectionId, productId])
+  @@index([collectionId, sortOrder])
+  @@map("collection_products")
+}
+
+model Tag {
+  id        String       @id @db.Uuid
+  name      String       @db.VarChar(80)
+  slug      String       @unique @db.VarChar(100)
+  createdAt DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+  products  ProductTag[]
+
+  @@map("tags")
+}
+
+model ProductTag {
+  productId String  @map("product_id") @db.Uuid
+  tagId     String  @map("tag_id") @db.Uuid
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  tag       Tag     @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([productId, tagId])
+  @@map("product_tags")
+}
+
+model ProductVariant {
+  id                String                  @id @db.Uuid
+  productId         String                  @map("product_id") @db.Uuid
+  product           Product                 @relation(fields: [productId], references: [id], onDelete: Restrict)
+  sku               String                  @unique @db.VarChar(64)
+  barcode           String?                 @db.VarChar(64)
+  combinationHash   String                  @map("combination_hash") @db.Char(64)
+  titleSuffix       String                  @map("title_suffix") @db.VarChar(120)
+  mrpPaise          BigInt                  @map("mrp_paise")
+  sellingPricePaise BigInt                  @map("selling_price_paise")
+  costPricePaise    BigInt?                 @map("cost_price_paise")
+  currency          String                  @default("INR") @db.Char(3)
+  weightGrams       Int                     @map("weight_grams")
+  lengthCm          Int?                    @map("length_cm")
+  widthCm           Int?                    @map("width_cm")
+  heightCm          Int?                    @map("height_cm")
+  isActive          Boolean                 @default(true) @map("is_active")
+  sortOrder         Int                     @default(0) @map("sort_order")
+  createdAt         DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime                @updatedAt @map("updated_at") @db.Timestamptz(6)
+  attributeValues   VariantAttributeValue[]
+  media             ProductMedia[]
+  inventoryLevels   InventoryLevel[]
+
+  @@unique([productId, combinationHash])
+  @@index([productId, isActive])
+  @@map("product_variants")
+}
+
+model VariantAttributeValue {
+  variantId        String         @map("variant_id") @db.Uuid
+  attributeId      String         @map("attribute_id") @db.Uuid
+  attributeValueId String         @map("attribute_value_id") @db.Uuid
+  variant          ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  attribute        Attribute      @relation(fields: [attributeId], references: [id], onDelete: Restrict)
+  attributeValue   AttributeValue @relation(fields: [attributeValueId], references: [id], onDelete: Restrict)
+
+  @@id([variantId, attributeId])
+  @@index([attributeValueId])
+  @@map("variant_attribute_values")
+}
+
+model MediaAsset {
+  id               String                @id @db.Uuid
+  storageKey       String                @unique @map("storage_key")
+  cdnUrl           String?               @map("cdn_url")
+  checksumSha256   String?               @map("checksum_sha256") @db.Char(64)
+  assetVersion     Int                   @default(1) @map("asset_version")
+  assetType        MediaAssetType        @map("asset_type")
+  mimeType         String                @map("mime_type") @db.VarChar(100)
+  sizeBytes        BigInt                @map("size_bytes")
+  width            Int?
+  height           Int?
+  dominantColor    String?               @map("dominant_color") @db.Char(7)
+  altText          String?               @map("alt_text") @db.VarChar(255)
+  posterAssetId    String?               @map("poster_asset_id") @db.Uuid
+  posterAsset      MediaAsset?           @relation("MediaAssetPoster", fields: [posterAssetId], references: [id], onDelete: Restrict)
+  posterFor        MediaAsset[]          @relation("MediaAssetPoster")
+  lodTier          MediaLodTier?         @map("lod_tier")
+  compressionCodec String?               @map("compression_codec") @db.VarChar(32)
+  triangleCount    Int?                  @map("triangle_count")
+  textureMaxDim    Int?                  @map("texture_max_dim")
+  metadataJson     Json?                 @map("metadata_json")
+  validationStatus MediaValidationStatus @default(PENDING) @map("validation_status")
+  validationError  String?               @map("validation_error")
+  createdAt        DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
+  productMedia     ProductMedia[]
+
+  @@index([validationStatus, createdAt])
+  @@index([checksumSha256, assetType, lodTier])
+  @@map("media_assets")
+}
+
+model ProductMedia {
+  id                    String           @id @db.Uuid
+  productId             String           @map("product_id") @db.Uuid
+  product               Product          @relation(fields: [productId], references: [id], onDelete: Cascade)
+  colorAttributeValueId String?          @map("color_attribute_value_id") @db.Uuid
+  colorAttributeValue   AttributeValue?  @relation("ProductMediaColorValue", fields: [colorAttributeValueId], references: [id], onDelete: SetNull)
+  variantId             String?          @map("variant_id") @db.Uuid
+  variant               ProductVariant?  @relation(fields: [variantId], references: [id], onDelete: SetNull)
+  mediaAssetId          String           @map("media_asset_id") @db.Uuid
+  mediaAsset            MediaAsset       @relation(fields: [mediaAssetId], references: [id], onDelete: Restrict)
+  role                  ProductMediaRole
+  isPrimary             Boolean          @default(false) @map("is_primary")
+  sortOrder             Int              @default(0) @map("sort_order")
+  createdAt             DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([productId, sortOrder])
+  @@index([colorAttributeValueId])
+  @@index([variantId])
+  @@index([mediaAssetId])
+  @@map("product_media")
+}
+
+model Warehouse {
+  id              String           @id @db.Uuid
+  code            String           @unique @db.VarChar(32)
+  name            String           @db.VarChar(120)
+  stateCode       String           @map("state_code") @db.Char(2)
+  postalCode      String           @map("postal_code") @db.Char(6)
+  addressJson     Json             @map("address_json")
+  isDefault       Boolean          @default(false) @map("is_default")
+  isActive        Boolean          @default(true) @map("is_active")
+  createdAt       DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+  inventoryLevels InventoryLevel[]
+
+  @@map("warehouses")
+}
+
+model InventoryLevel {
+  id                String                 @id @db.Uuid
+  warehouseId       String                 @map("warehouse_id") @db.Uuid
+  warehouse         Warehouse              @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
+  variantId         String                 @map("variant_id") @db.Uuid
+  variant           ProductVariant         @relation(fields: [variantId], references: [id], onDelete: Restrict)
+  onHandSellable    Int                    @default(0) @map("on_hand_sellable")
+  reserved          Int                    @default(0)
+  damaged           Int                    @default(0)
+  lowStockThreshold Int                    @default(5) @map("low_stock_threshold")
+  version           Int                    @default(1)
+  createdAt         DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
+  movements         InventoryMovement[]
+  reservations      InventoryReservation[]
+  adjustments       StockAdjustment[]
+
+  @@unique([warehouseId, variantId])
+  @@index([variantId])
+  @@map("inventory_levels")
+}
+
+// Append-only ledger (UPDATE/DELETE blocked by DB trigger)
+model InventoryMovement {
+  id               String                @id @db.Uuid
+  inventoryLevelId String                @map("inventory_level_id") @db.Uuid
+  inventoryLevel   InventoryLevel        @relation(fields: [inventoryLevelId], references: [id], onDelete: Restrict)
+  movementType     InventoryMovementType @map("movement_type")
+  quantityDelta    Int                   @map("quantity_delta")
+  reservedDelta    Int                   @default(0) @map("reserved_delta")
+  damagedDelta     Int                   @default(0) @map("damaged_delta")
+  referenceType    String                @map("reference_type") @db.VarChar(40)
+  referenceId      String                @map("reference_id") @db.Uuid
+  reason           String?
+  actorStaffId     String?               @map("actor_staff_id") @db.Uuid
+  actorStaff       StaffUser?            @relation("InventoryMovementActor", fields: [actorStaffId], references: [id], onDelete: Restrict)
+  createdAt        DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([inventoryLevelId, createdAt(sort: Desc)])
+  @@index([referenceType, referenceId])
+  @@map("inventory_movements")
+}
+
+// FK order_id -> orders(id) ON DELETE RESTRICT will be added in Phase 5 when orders table exists.
+model InventoryReservation {
+  id               String                     @id @db.Uuid
+  inventoryLevelId String                     @map("inventory_level_id") @db.Uuid
+  inventoryLevel   InventoryLevel             @relation(fields: [inventoryLevelId], references: [id], onDelete: Restrict)
+  orderId          String                     @map("order_id") @db.Uuid
+  orderItemId      String?                    @map("order_item_id") @db.Uuid
+  quantity         Int
+  status           InventoryReservationStatus @default(ACTIVE)
+  expiresAt        DateTime                   @map("expires_at") @db.Timestamptz(6)
+  resolvedAt       DateTime?                  @map("resolved_at") @db.Timestamptz(6)
+  createdAt        DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime                   @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([orderId])
+  @@map("inventory_reservations")
+}
+
+model StockAdjustment {
+  id                String         @id @db.Uuid
+  inventoryLevelId  String         @map("inventory_level_id") @db.Uuid
+  inventoryLevel    InventoryLevel @relation(fields: [inventoryLevelId], references: [id], onDelete: Restrict)
+  delta             Int
+  bucket            StockBucket
+  reasonCode        String         @map("reason_code") @db.VarChar(50)
+  note              String?
+  approvedByStaffId String         @map("approved_by_staff_id") @db.Uuid
+  approvedByStaff   StaffUser      @relation("StockAdjustmentApprover", fields: [approvedByStaffId], references: [id], onDelete: Restrict)
+  createdAt         DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([inventoryLevelId, createdAt(sort: Desc)])
+  @@map("stock_adjustments")
+}
+
+model ImportJob {
+  id                 String          @id @db.Uuid
+  type               String          @db.VarChar(40)
+  status             ImportJobStatus @default(PENDING)
+  storageKey         String          @map("storage_key")
+  originalFilename   String?         @map("original_filename") @db.VarChar(255)
+  totalRows          Int             @default(0) @map("total_rows")
+  processedRows      Int             @default(0) @map("processed_rows")
+  errorCount         Int             @default(0) @map("error_count")
+  errorsJson         Json?           @map("errors_json")
+  requestedByStaffId String          @map("requested_by_staff_id") @db.Uuid
+  requestedByStaff   StaffUser       @relation("ImportJobRequester", fields: [requestedByStaffId], references: [id], onDelete: Restrict)
+  startedAt          DateTime?       @map("started_at") @db.Timestamptz(6)
+  completedAt        DateTime?       @map("completed_at") @db.Timestamptz(6)
+  createdAt          DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([status, createdAt(sort: Desc)])
+  @@index([requestedByStaffId, createdAt(sort: Desc)])
+  @@map("import_jobs")
 }

@@ -10,13 +10,28 @@ const logLevelSchema = z
 type EnvValues = Record<string, unknown>;
 
 // Matches the sample values shipped in .env.example and docker-compose.yml.
-const SAMPLE_VALUE_PATTERN = /local[-_]dev|change-me/i;
+const SAMPLE_VALUE_PATTERN = /local[-_]dev|change-me|minioadmin/i;
 const SECRET_KEYS = [
   "DATABASE_URL",
   "CUSTOMER_AUTH_SECRET",
   "OUTBOX_ENCRYPTION_KEY",
   "REVALIDATION_SECRET",
+  "S3_ACCESS_KEY",
+  "S3_SECRET_KEY",
 ];
+
+const s3EnvFields = {
+  S3_ENDPOINT: z
+    .union([z.literal(""), z.url()])
+    .optional()
+    .transform((u) => (u ? u.replace(/\/+$/, "") : undefined)),
+  S3_REGION: z.string().min(1),
+  S3_BUCKET: z.string().min(1),
+  S3_PRIVATE_BUCKET: z.string().min(1),
+  S3_ACCESS_KEY: z.string().min(1),
+  S3_SECRET_KEY: z.string().min(1),
+  S3_PUBLIC_BASE_URL: z.url().transform((u) => u.replace(/\/+$/, "")),
+};
 
 export interface VersionedSecret {
   version: number;
@@ -169,6 +184,17 @@ function checkDeploymentSafety(env: EnvValues, ctx: z.RefinementCtx): void {
   if (env["EMAIL_PROVIDER"] === "resend") {
     requireValues(env, ["RESEND_API_KEY"], "EMAIL_PROVIDER=resend", ctx);
   }
+  if (
+    typeof env["S3_BUCKET"] === "string" &&
+    typeof env["S3_PRIVATE_BUCKET"] === "string" &&
+    env["S3_BUCKET"] === env["S3_PRIVATE_BUCKET"]
+  ) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["S3_PRIVATE_BUCKET"],
+      message: "S3_PRIVATE_BUCKET and S3_BUCKET must be different buckets.",
+    });
+  }
 }
 
 export const apiEnvSchema = z
@@ -195,6 +221,7 @@ export const apiEnvSchema = z
     STAFF_AUTH_SECRET: versionedSecretListSchema,
     OUTBOX_ENCRYPTION_KEY: z.string().min(32),
     REVALIDATION_SECRET: z.string().min(32),
+    ...s3EnvFields,
     PAYMENT_PROVIDER: z.enum(["razorpay", "mock"]).default("mock"),
     RAZORPAY_KEY_ID: z.string().optional(),
     RAZORPAY_KEY_SECRET: z.string().optional(),
@@ -256,6 +283,7 @@ export const workerEnvSchema = z
     DATABASE_URL: z.string().min(1),
     REDIS_URL: z.string().min(1),
     OUTBOX_ENCRYPTION_KEY: z.string().min(32),
+    ...s3EnvFields,
     PAYMENT_PROVIDER: z.enum(["razorpay", "mock"]).default("mock"),
     RAZORPAY_KEY_ID: z.string().optional(),
     RAZORPAY_KEY_SECRET: z.string().optional(),

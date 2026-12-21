@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { loadApiEnv, loadWorkerEnv } from "./index.js";
 
+const validS3Base = {
+  S3_REGION: "auto",
+  S3_BUCKET: "aura-elite-media",
+  S3_PRIVATE_BUCKET: "aura-elite-private",
+  S3_ACCESS_KEY: "test-access-key",
+  S3_SECRET_KEY: "test-secret-key",
+  S3_PUBLIC_BASE_URL: "https://cdn.auraelite.in",
+};
+
 const validApiBase = {
   DATABASE_URL: "postgresql://aura:aura@localhost:5432/aura_elite",
   REDIS_URL: "redis://localhost:6379",
@@ -8,6 +17,7 @@ const validApiBase = {
   STAFF_AUTH_SECRET: `1:${"b".repeat(32)}`,
   OUTBOX_ENCRYPTION_KEY: "c".repeat(32),
   REVALIDATION_SECRET: "d".repeat(32),
+  ...validS3Base,
 };
 
 const validWorkerBase = {
@@ -18,6 +28,7 @@ const validWorkerBase = {
   SMTP_HOST: "localhost",
   SMTP_PORT: "1025",
   EMAIL_FROM: "Aura Elite Clothing <no-reply@auraelite.local>",
+  ...validS3Base,
 };
 
 const providerCredentials = {
@@ -195,5 +206,87 @@ describe("env validation", () => {
     expect(env.STOREFRONT_URL).toBe("https://shop.auraelite.in");
     expect(env.ADMIN_URL).toBe("https://admin.auraelite.in");
     expect(env.API_URL).toBe("https://api.auraelite.in");
+  });
+
+  it("validates S3 storage env, allows omitting S3_ENDPOINT for AWS S3, and rejects identical buckets", () => {
+    const awsApiEnv = loadApiEnv(validApiBase);
+    expect(awsApiEnv.S3_ENDPOINT).toBeUndefined();
+    expect(awsApiEnv.S3_BUCKET).toBe("aura-elite-media");
+    expect(awsApiEnv.S3_PRIVATE_BUCKET).toBe("aura-elite-private");
+
+    const awsWorkerEnv = loadWorkerEnv({ ...validWorkerBase, S3_ENDPOINT: "" });
+    expect(awsWorkerEnv.S3_ENDPOINT).toBeUndefined();
+
+    const minioApiEnv = loadApiEnv({
+      ...validApiBase,
+      S3_ENDPOINT: "http://localhost:9000/",
+      S3_PUBLIC_BASE_URL: "http://localhost:9000/aura-elite-media/",
+    });
+    expect(minioApiEnv.S3_ENDPOINT).toBe("http://localhost:9000");
+    expect(minioApiEnv.S3_PUBLIC_BASE_URL).toBe("http://localhost:9000/aura-elite-media");
+
+    const withoutBucket = { ...validApiBase } as Record<string, string | undefined>;
+    delete withoutBucket["S3_BUCKET"];
+    expect(() => loadApiEnv(withoutBucket)).toThrow(/S3_BUCKET/);
+
+    const withoutPrivateBucket = { ...validWorkerBase } as Record<string, string | undefined>;
+    delete withoutPrivateBucket["S3_PRIVATE_BUCKET"];
+    expect(() => loadWorkerEnv(withoutPrivateBucket)).toThrow(/S3_PRIVATE_BUCKET/);
+
+    expect(() =>
+      loadApiEnv({ ...validApiBase, S3_PRIVATE_BUCKET: validApiBase.S3_BUCKET }),
+    ).toThrow(/different buckets/);
+
+    expect(() =>
+      loadWorkerEnv({ ...validWorkerBase, S3_PRIVATE_BUCKET: validWorkerBase.S3_BUCKET }),
+    ).toThrow(/different buckets/);
+  });
+
+  it("rejects minioadmin S3 credentials in production and staging", () => {
+    for (const nodeEnv of ["production", "staging"] as const) {
+      expect(() =>
+        loadApiEnv({
+          ...validApiBase,
+          ...providerCredentials,
+          NODE_ENV: nodeEnv,
+          S3_ACCESS_KEY: "minioadmin",
+        }),
+      ).toThrow(/sample value/);
+
+      expect(() =>
+        loadApiEnv({
+          ...validApiBase,
+          ...providerCredentials,
+          NODE_ENV: nodeEnv,
+          S3_SECRET_KEY: "minioadmin",
+        }),
+      ).toThrow(/sample value/);
+
+      expect(() =>
+        loadWorkerEnv({
+          ...validWorkerBase,
+          ...providerCredentials,
+          NODE_ENV: nodeEnv,
+          S3_ACCESS_KEY: "minioadmin",
+        }),
+      ).toThrow(/sample value/);
+
+      expect(() =>
+        loadWorkerEnv({
+          ...validWorkerBase,
+          ...providerCredentials,
+          NODE_ENV: nodeEnv,
+          S3_SECRET_KEY: "minioadmin",
+        }),
+      ).toThrow(/sample value/);
+    }
+
+    expect(
+      loadApiEnv({
+        ...validApiBase,
+        S3_ACCESS_KEY: "minioadmin",
+        S3_SECRET_KEY: "minioadmin",
+      }).NODE_ENV,
+    ).toBe("development");
   });
 });
