@@ -1,5 +1,7 @@
+import { Writable } from "node:stream";
+import type { Response } from "express";
 import request from "supertest";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadApiEnv } from "@aura/config";
 import { importJobDtoSchema } from "@aura/contracts";
 import { createLogger } from "@aura/logger";
@@ -7,6 +9,7 @@ import type { CatalogImportJobData, CatalogImportQueue } from "@aura/queue";
 import { generateUuidV7 } from "@aura/utils";
 import { createApp } from "../src/app.js";
 import { createStaffAuth } from "../src/modules/auth/staff-auth.js";
+import { streamCatalogCsvExport } from "../src/modules/catalog-imports/catalog-imports.service.js";
 import { ADMIN_ORIGIN, OUTBOX_KEY, createActiveAdmin } from "./admin-test-helpers.js";
 import { createTestContext, type TestContext } from "./harness.js";
 
@@ -283,5 +286,142 @@ describe("admin catalog CSV import/export API", () => {
     expect(text).toContain("'\rfoo");
     expect(text).toContain("AE-FORMULA-01");
     expect(text).toContain(",7,INR");
+  });
+
+  it("stops cleanly without hanging when client disconnects mid-export", async () => {
+    const product = await ctx.prisma.product.create({
+      data: {
+        id: generateUuidV7(),
+        title: "Disconnect Test Coat",
+        slug: "disconnect-test-coat",
+        status: "DRAFT",
+        baseMrpPaise: 100000n,
+        baseSellingPricePaise: 90000n,
+        countryOfOrigin: "IN",
+      },
+    });
+
+    const headers = new Map<string, string>();
+    const fakeRes = Object.assign(
+      new Writable({
+        write(_chunk, _enc, cb) {
+          // Simulate abrupt client disconnect synchronously on first write
+          cb();
+          fakeRes.destroy();
+        },
+      }),
+      {
+        headersSent: false,
+        setHeader(name: string, value: string) {
+          headers.set(name.toLowerCase(), value);
+          return fakeRes;
+        },
+      },
+    ) as unknown as Response;
+
+    let findManyCalls = 0;
+    const realFindMany = ctx.prisma.product.findMany.bind(ctx.prisma);
+    const spyPrisma = {
+      warehouse: { findFirst: ctx.prisma.warehouse.findFirst.bind(ctx.prisma) },
+      product: {
+        findMany: vi.fn(async (args: Parameters<typeof realFindMany>[0]) => {
+          findManyCalls += 1;
+          // Return 200 duplicate-shaped items on batch 1 to force a nextCursor loop check
+          if (findManyCalls === 1) {
+            const rows = await realFindMany(args);
+            const base = rows[0]!;
+            return Array.from({ length: 200 }, (_, i) => ({
+              ...base,
+              id:
+                i === 199
+                  ? product.id
+                  : `${String(i).padStart(8, "0")}-0000-0000-0000-000000000000`,
+            }));
+          }
+          return [];
+        }),
+      },
+    };
+
+    await expect(
+      streamCatalogCsvExport(
+        {
+          ...adminDeps,
+          prisma: spyPrisma as unknown as typeof ctx.prisma,
+        },
+        {},
+        fakeRes,
+      ),
+    ).resolves.toBeUndefined();
+
+    // Disconnect on batch 1 stops pagination before issuing batch 2
+    expect(findManyCalls).toBe(1);
+    expect(fakeRes.destroyed).toBe(true);
+  });
+
+  it("handles mid-stream DB error without uncaught stringifier 'error' event or hanging", async () => {
+    const product = await ctx.prisma.product.create({
+      data: {
+        id: generateUuidV7(),
+        title: "Midstream Error Coat",
+        slug: "midstream-error-coat",
+        status: "DRAFT",
+        baseMrpPaise: 100000n,
+        baseSellingPricePaise: 90000n,
+        countryOfOrigin: "IN",
+      },
+    });
+
+    const fakeRes = Object.assign(
+      new Writable({
+        write(_chunk, _enc, cb) {
+          fakeRes.headersSent = true;
+          cb();
+        },
+      }),
+      {
+        headersSent: false,
+        setHeader() {
+          return fakeRes;
+        },
+      },
+    ) as unknown as Response;
+
+    let findManyCalls = 0;
+    const realFindMany = ctx.prisma.product.findMany.bind(ctx.prisma);
+    const spyPrisma = {
+      warehouse: { findFirst: ctx.prisma.warehouse.findFirst.bind(ctx.prisma) },
+      product: {
+        findMany: vi.fn(async (args: Parameters<typeof realFindMany>[0]) => {
+          findManyCalls += 1;
+          if (findManyCalls === 1) {
+            const rows = await realFindMany(args);
+            const base = rows[0]!;
+            return Array.from({ length: 200 }, (_, i) => ({
+              ...base,
+              id:
+                i === 199
+                  ? product.id
+                  : `${String(i).padStart(8, "0")}-0000-0000-0000-000000000000`,
+            }));
+          }
+          throw new Error("DB connection lost mid-export");
+        }),
+      },
+    };
+
+    await expect(
+      streamCatalogCsvExport(
+        {
+          ...adminDeps,
+          prisma: spyPrisma as unknown as typeof ctx.prisma,
+        },
+        {},
+        fakeRes,
+      ),
+    ).resolves.toBeUndefined();
+
+    expect(findManyCalls).toBe(2);
+    expect(fakeRes.destroyed).toBe(true);
   });
 });

@@ -1,4 +1,5 @@
 import { once } from "node:events";
+import { finished } from "node:stream/promises";
 import type { Response } from "express";
 import { stringify } from "csv-stringify";
 import type { CreateCsvImportBody, ExportCsvQuery, ImportJobDto } from "@aura/contracts";
@@ -163,6 +164,15 @@ function escapeExportRow(row: ExportCsvProductRow): Record<keyof ExportCsvProduc
   };
 }
 
+function isPrematureCloseError(err: unknown): boolean {
+  return (
+    typeof err === "object" &&
+    err !== null &&
+    "code" in err &&
+    (err as { code?: unknown }).code === "ERR_STREAM_PREMATURE_CLOSE"
+  );
+}
+
 export async function streamCatalogCsvExport(
   deps: CatalogImportServiceDeps,
   query: ExportCsvQuery,
@@ -170,43 +180,126 @@ export async function streamCatalogCsvExport(
 ): Promise<void> {
   const defaultWarehouseId = await findDefaultWarehouseId(deps.prisma);
 
-  res.setHeader("Content-Type", "text/csv; charset=utf-8");
-  res.setHeader("Content-Disposition", `attachment; filename="${EXPORT_CSV_FILENAME}"`);
-  res.setHeader("X-Content-Type-Options", "nosniff");
-
   const stringifier = stringify({
     header: true,
     columns: [...EXPORT_CSV_COLUMNS],
   });
 
-  const finished = once(res, "finish");
-  stringifier.pipe(res);
+  let streamError: unknown = null;
+  let clientDisconnected = false;
+
+  // Always attach an error listener so destroy(err) or serializer errors never crash the process.
+  stringifier.on("error", (err) => {
+    streamError = err;
+    deps.logger.error({ err }, "CSV export stringifier error");
+  });
+
+  const onResClose = (): void => {
+    if (!res.writableEnded) {
+      clientDisconnected = true;
+    }
+  };
+  res.once("close", onResClose);
+
+  const onResError = (err: unknown): void => {
+    clientDisconnected = true;
+    deps.logger.warn({ err }, "CSV export response stream error");
+  };
+  res.once("error", onResError);
+
+  const abortController = new AbortController();
+  const markAbort = (): void => {
+    if (!abortController.signal.aborted) {
+      abortController.abort();
+    }
+  };
+  res.once("close", markAbort);
+  stringifier.once("error", markAbort);
+
+  const waitForDrainOrClose = async (): Promise<boolean> => {
+    if (clientDisconnected || res.destroyed || streamError !== null) {
+      return false;
+    }
+    try {
+      await once(stringifier, "drain", { signal: abortController.signal });
+      return !clientDisconnected && !res.destroyed && streamError === null;
+    } catch {
+      return false;
+    }
+  };
+
+  let piped = false;
 
   try {
     let cursorId: string | null = null;
+    let isFirstBatch = true;
+
     do {
+      if (clientDisconnected || res.destroyed || streamError !== null) {
+        break;
+      }
+
       const batch = await fetchProductsForExportBatch(
         deps.prisma,
         query,
         defaultWarehouseId,
         cursorId,
       );
+
+      if (clientDisconnected || res.destroyed || streamError !== null) {
+        break;
+      }
+
+      if (isFirstBatch) {
+        res.setHeader("Content-Type", "text/csv; charset=utf-8");
+        res.setHeader("Content-Disposition", `attachment; filename="${EXPORT_CSV_FILENAME}"`);
+        res.setHeader("X-Content-Type-Options", "nosniff");
+        stringifier.pipe(res);
+        piped = true;
+        isFirstBatch = false;
+      }
+
       for (const row of batch.rows) {
+        if (clientDisconnected || res.destroyed || streamError !== null) {
+          break;
+        }
         const canContinue = stringifier.write(escapeExportRow(row));
         if (!canContinue) {
-          await once(stringifier, "drain");
+          const shouldContinue = await waitForDrainOrClose();
+          if (!shouldContinue) {
+            break;
+          }
         }
       }
       cursorId = batch.nextCursor;
     } while (cursorId !== null);
 
+    if (clientDisconnected || res.destroyed || streamError !== null) {
+      stringifier.destroy();
+      if (piped && !res.destroyed) {
+        res.destroy();
+      }
+      return;
+    }
+
     stringifier.end();
-    await finished;
+    await finished(res);
   } catch (err) {
+    if (isPrematureCloseError(err)) {
+      stringifier.destroy();
+      return;
+    }
     stringifier.destroy(err instanceof Error ? err : new Error("CSV export failed"));
-    if (!res.headersSent) {
+    if (!piped && !res.headersSent) {
       throw err;
     }
-    res.destroy(err instanceof Error ? err : undefined);
+    if (!res.destroyed) {
+      res.destroy();
+    }
+  } finally {
+    res.removeListener("close", onResClose);
+    res.removeListener("error", onResError);
+    res.removeListener("close", markAbort);
+    stringifier.removeListener("error", markAbort);
   }
 }

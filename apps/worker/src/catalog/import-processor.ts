@@ -52,14 +52,22 @@ export interface CatalogImportRowError {
 }
 
 const NON_NEGATIVE_INT_STRING = /^\d+$/;
+const PG_INT4_MAX = 2_147_483_647;
 
-function parseStrictNonNegativeInt(raw: string, fieldName: string): number {
+function parseStrictNonNegativeInt(
+  raw: string,
+  fieldName: string,
+  max = Number.MAX_SAFE_INTEGER,
+): number {
   if (!NON_NEGATIVE_INT_STRING.test(raw)) {
     throw new Error(`${fieldName} must be a non-negative integer`);
   }
   const value = Number(raw);
   if (!Number.isSafeInteger(value) || value < 0) {
     throw new Error(`${fieldName} must be a safe non-negative integer`);
+  }
+  if (value > max) {
+    throw new Error(`${fieldName} must be at most ${max}`);
   }
   return value;
 }
@@ -164,7 +172,7 @@ function parseAndValidateCsvRow(rawRow: Record<string, string>): ParseRowResult 
   const weightRaw = getTrimmedField(rawRow, "weightGrams");
   let weightGrams: number;
   try {
-    weightGrams = parseStrictNonNegativeInt(weightRaw, "weightGrams");
+    weightGrams = parseStrictNonNegativeInt(weightRaw, "weightGrams", PG_INT4_MAX);
   } catch (err) {
     return { ok: false, field: "weightGrams", message: (err as Error).message };
   }
@@ -199,7 +207,7 @@ function parseAndValidateCsvRow(rawRow: Record<string, string>): ParseRowResult 
   let initialStock = 0;
   if (initialStockRaw.length > 0) {
     try {
-      initialStock = parseStrictNonNegativeInt(initialStockRaw, "initialStock");
+      initialStock = parseStrictNonNegativeInt(initialStockRaw, "initialStock", PG_INT4_MAX);
     } catch (err) {
       return { ok: false, field: "initialStock", message: (err as Error).message };
     }

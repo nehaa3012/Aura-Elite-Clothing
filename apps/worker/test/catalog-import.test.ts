@@ -456,4 +456,55 @@ describe("catalog CSV import worker", () => {
       await queue.close();
     }
   });
+
+  it("records INT4-overflowing weightGrams and initialStock as row-level errors without aborting valid rows", async () => {
+    const importJobId = generateUuidV7();
+    const storageKey = `uploads/pending/imports/${importJobId}.csv`;
+    const csv = [
+      CSV_HEADER,
+      // Row 1: weightGrams exceeds PostgreSQL INT4 max (2_147_483_647)
+      "heavy-coat,Heavy Coat,outerwear,AE-HEAVY-01,1500000,1200000,3000000000,62019090,Coat,Aura Elite,1 Unit,5,Obsidian,#111111,M",
+      // Row 2: initialStock exceeds PostgreSQL INT4 max (2_147_483_647)
+      "huge-stock-coat,Huge Stock Coat,outerwear,AE-HUGE-01,1500000,1200000,700,62019090,Coat,Aura Elite,1 Unit,3000000000,Obsidian,#111111,L",
+      // Row 3: valid
+      "good-coat,Good Coat,outerwear,AE-GOOD-01,1500000,1200000,700,62019090,Coat,Aura Elite,1 Unit,4,Obsidian,#111111,S",
+    ].join("\n");
+
+    storage.seed(PRIVATE_BUCKET, storageKey, csv);
+
+    await prisma.importJob.create({
+      data: {
+        id: importJobId,
+        type: "CATALOG_CSV",
+        status: "PENDING",
+        storageKey,
+        requestedByStaffId: staffId,
+      },
+    });
+
+    await processCatalogImportJob(
+      { prisma, storage, redis, logger: silentLogger, privateBucket: PRIVATE_BUCKET },
+      { importJobId },
+    );
+
+    const job = await prisma.importJob.findUniqueOrThrow({ where: { id: importJobId } });
+    expect(job.status).toBe("COMPLETED_WITH_ERRORS");
+    expect(job.totalRows).toBe(3);
+    expect(job.processedRows).toBe(3);
+    expect(job.errorCount).toBe(2);
+    expect(storage.has(PRIVATE_BUCKET, storageKey)).toBe(false);
+
+    const errors = importJobErrorSchema.array().parse(job.errorsJson);
+    expect(errors).toHaveLength(2);
+    expect(errors[0]?.row).toBe(1);
+    expect(errors[0]?.field).toBe("weightGrams");
+    expect(errors[0]?.message).toContain("2147483647");
+    expect(errors[1]?.row).toBe(2);
+    expect(errors[1]?.field).toBe("initialStock");
+    expect(errors[1]?.message).toContain("2147483647");
+
+    const products = await prisma.product.findMany();
+    expect(products).toHaveLength(1);
+    expect(products[0]?.slug).toBe("good-coat");
+  });
 });
