@@ -780,4 +780,136 @@ describe("admin media presign (quarantine), confirm, metadata, and color-scoped 
       "product_media.reordered",
     ]);
   });
+
+  it("blocks reorder promoting PENDING (422 MEDIA_NOT_READY) or REJECTED (422 MEDIA_INVALID) assets to primary", async () => {
+    const admin = await createActiveAdmin(ctx, adminDeps, app, { email: "media8@aura.local" });
+    const product = await seedProduct("reorder-guard-product");
+    const pendingAsset = await seedMediaAsset({ assetType: "IMAGE", validationStatus: "PENDING" });
+    const rejectedAsset = await seedMediaAsset({ assetType: "IMAGE", validationStatus: "READY" });
+
+    const pendingAttach = await request(app)
+      .post(`/api/v1/admin/media/products/${product.id}/attach`)
+      .set("Origin", ADMIN_ORIGIN)
+      .set("Cookie", admin.cookie)
+      .send({ mediaAssetId: pendingAsset.id, role: "GALLERY_PRIMARY", isPrimary: false });
+    expect(pendingAttach.status).toBe(201);
+    const pendingPm = productMediaItemSchema.parse(pendingAttach.body);
+
+    const rejectedAttach = await request(app)
+      .post(`/api/v1/admin/media/products/${product.id}/attach`)
+      .set("Origin", ADMIN_ORIGIN)
+      .set("Cookie", admin.cookie)
+      .send({ mediaAssetId: rejectedAsset.id, role: "GALLERY_SECONDARY", isPrimary: false });
+    expect(rejectedAttach.status).toBe(201);
+    const rejectedPm = productMediaItemSchema.parse(rejectedAttach.body);
+
+    // Transition attached asset to REJECTED (e.g. post-validation rejection) to guard reorder promotion
+    await ctx.prisma.mediaAsset.update({
+      where: { id: rejectedAsset.id },
+      data: { validationStatus: "REJECTED", validationError: "Marked invalid" },
+    });
+
+    const pendingPrimaryRes = await request(app)
+      .patch(`/api/v1/admin/media/products/${product.id}/reorder`)
+      .set("Origin", ADMIN_ORIGIN)
+      .set("Cookie", admin.cookie)
+      .send({
+        items: [{ productMediaId: pendingPm.id, sortOrder: 0, isPrimary: true }],
+      });
+    expect(pendingPrimaryRes.status).toBe(422);
+    expect(pendingPrimaryRes.body.error.code).toBe("MEDIA_NOT_READY");
+
+    const rejectedPrimaryRes = await request(app)
+      .patch(`/api/v1/admin/media/products/${product.id}/reorder`)
+      .set("Origin", ADMIN_ORIGIN)
+      .set("Cookie", admin.cookie)
+      .send({
+        items: [{ productMediaId: rejectedPm.id, sortOrder: 0, isPrimary: true }],
+      });
+    expect(rejectedPrimaryRes.status).toBe(422);
+    expect(rejectedPrimaryRes.body.error.code).toBe("MEDIA_INVALID");
+  });
+
+  it("blocks PATCH /:id/metadata clearing posterAssetId on an attached GLB_MODEL (422 POSTER_REQUIRED)", async () => {
+    const admin = await createActiveAdmin(ctx, adminDeps, app, { email: "media9@aura.local" });
+    const product = await seedProduct("poster-clear-guard");
+    const poster = await seedMediaAsset({ assetType: "IMAGE", validationStatus: "READY" });
+    const glb = await seedMediaAsset({
+      assetType: "GLB_MODEL",
+      validationStatus: "READY",
+      posterAssetId: poster.id,
+    });
+
+    // Unattached GLB allows clearing posterAssetId
+    const clearUnattached = await request(app)
+      .patch(`/api/v1/admin/media/${glb.id}/metadata`)
+      .set("Origin", ADMIN_ORIGIN)
+      .set("Cookie", admin.cookie)
+      .send({ posterAssetId: null });
+    expect(clearUnattached.status).toBe(200);
+    expect(mediaAssetDtoSchema.parse(clearUnattached.body).posterAssetId).toBeNull();
+
+    // Re-attach with READY poster
+    const attachRes = await request(app)
+      .post(`/api/v1/admin/media/products/${product.id}/attach`)
+      .set("Origin", ADMIN_ORIGIN)
+      .set("Cookie", admin.cookie)
+      .send({ mediaAssetId: glb.id, role: "HERO_3D", posterAssetId: poster.id });
+    expect(attachRes.status).toBe(201);
+
+    // Attached GLB refuses clearing posterAssetId
+    const clearAttached = await request(app)
+      .patch(`/api/v1/admin/media/${glb.id}/metadata`)
+      .set("Origin", ADMIN_ORIGIN)
+      .set("Cookie", admin.cookie)
+      .send({ posterAssetId: null });
+    expect(clearAttached.status).toBe(422);
+    expect(clearAttached.body.error.code).toBe("POSTER_REQUIRED");
+
+    const unchanged = await ctx.prisma.mediaAsset.findUniqueOrThrow({ where: { id: glb.id } });
+    expect(unchanged.posterAssetId).toBe(poster.id);
+  });
+
+  it("writes media.presigned and exactly one media.confirmed audit log across double-confirm", async () => {
+    const admin = await createActiveAdmin(ctx, adminDeps, app, { email: "media10@aura.local" });
+    const product = await seedProduct("audit-presign-confirm");
+
+    const presignRes = await request(app)
+      .post("/api/v1/admin/media/presign")
+      .set("Origin", ADMIN_ORIGIN)
+      .set("Cookie", admin.cookie)
+      .send({
+        productId: product.id,
+        role: "GALLERY_PRIMARY",
+        assetType: "IMAGE",
+        mimeType: "image/jpeg",
+        sizeBytes: 2048,
+      });
+    expect(presignRes.status).toBe(201);
+    const { mediaAssetId } = presignMediaResponseSchema.parse(presignRes.body);
+
+    const [c1, c2] = await Promise.all([
+      request(app)
+        .post(`/api/v1/admin/media/${mediaAssetId}/confirm`)
+        .set("Origin", ADMIN_ORIGIN)
+        .set("Cookie", admin.cookie),
+      request(app)
+        .post(`/api/v1/admin/media/${mediaAssetId}/confirm`)
+        .set("Origin", ADMIN_ORIGIN)
+        .set("Cookie", admin.cookie),
+    ]);
+    expect([c1.status, c2.status].sort()).toEqual([200, 202]);
+
+    const presignAudits = await ctx.prisma.auditLog.findMany({
+      where: { entityType: "media_asset", entityId: mediaAssetId, action: "media.presigned" },
+    });
+    expect(presignAudits).toHaveLength(1);
+    expect(presignAudits[0]!.actorStaffId).toBe(admin.id);
+
+    const confirmAudits = await ctx.prisma.auditLog.findMany({
+      where: { entityType: "media_asset", entityId: mediaAssetId, action: "media.confirmed" },
+    });
+    expect(confirmAudits).toHaveLength(1);
+    expect(confirmAudits[0]!.actorStaffId).toBe(admin.id);
+  });
 });

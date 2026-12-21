@@ -256,14 +256,33 @@ export function findProductMediaByIdForProductTx(
   });
 }
 
+export function countProductMediaAttachmentsTx(
+  tx: Prisma.TransactionClient,
+  mediaAssetId: string,
+): Promise<number> {
+  return tx.productMedia.count({ where: { mediaAssetId } });
+}
+
 export function findProductMediaByIdsForProductTx(
   tx: Prisma.TransactionClient,
   productId: string,
   ids: string[],
-): Promise<Array<{ id: string; colorAttributeValueId: string | null; role: ProductMediaRole }>> {
+): Promise<
+  Array<{
+    id: string;
+    colorAttributeValueId: string | null;
+    role: ProductMediaRole;
+    mediaAsset: { validationStatus: MediaValidationStatus };
+  }>
+> {
   return tx.productMedia.findMany({
     where: { productId, id: { in: ids } },
-    select: { id: true, colorAttributeValueId: true, role: true },
+    select: {
+      id: true,
+      colorAttributeValueId: true,
+      role: true,
+      mediaAsset: { select: { validationStatus: true } },
+    },
   });
 }
 

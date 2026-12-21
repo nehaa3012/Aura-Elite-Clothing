@@ -32,13 +32,13 @@ export function createMediaController(deps: MediaServiceDeps): {
   return {
     presign: async (req, res) => {
       const body = presignMediaBodySchema.parse(req.body);
-      const result = await presignMediaUpload(deps, body);
+      const result = await presignMediaUpload(deps, body, getAdminAuditContext(deps, req, res));
       res.status(201).json(result);
     },
 
     confirm: async (req, res) => {
       const { id } = mediaIdParamsSchema.parse(req.params);
-      const result = await confirmMediaUpload(deps, id);
+      const result = await confirmMediaUpload(deps, id, getAdminAuditContext(deps, req, res));
       res.status(result.enqueued ? 202 : 200).json(result);
     },
 

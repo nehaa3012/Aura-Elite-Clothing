@@ -22,6 +22,7 @@ import { recordAudit } from "../audit/audit.service.js";
 import type { StaffServiceDeps } from "../staff/staff-account.service.js";
 import {
   attributeValueExistsTx,
+  countProductMediaAttachmentsTx,
   createPendingMediaAsset,
   createProductMediaTx,
   deleteProductMediaTx,
@@ -119,6 +120,7 @@ async function assertReadyImagePoster(
 export async function presignMediaUpload(
   deps: MediaServiceDeps,
   body: PresignMediaBody,
+  audit: AdminAuditContext,
 ): Promise<PresignMediaResponse> {
   const storage = requireStorage(deps);
 
@@ -161,18 +163,39 @@ export async function presignMediaUpload(
   const mediaAssetId = generateUuidV7();
   const storageKey = `uploads/pending/${body.productId}/${body.role}/${mediaAssetId}${ext}`;
 
-  // Create PENDING row first so no DB transaction stays open across S3 presign.
-  await createPendingMediaAsset(deps.prisma, {
-    id: mediaAssetId,
-    storageKey,
-    cdnUrl: null,
-    assetType: body.assetType,
-    mimeType: body.mimeType,
-    sizeBytes: BigInt(body.sizeBytes),
-    lodTier: body.lodTier ?? null,
-    altText: body.altText ?? null,
-    posterAssetId: body.posterAssetId ?? null,
-    validationStatus: "PENDING",
+  // Commit PENDING row + audit log before calling S3 presign (never hold DB tx open across S3).
+  await deps.prisma.$transaction(async (tx) => {
+    await createPendingMediaAsset(tx, {
+      id: mediaAssetId,
+      storageKey,
+      cdnUrl: null,
+      assetType: body.assetType,
+      mimeType: body.mimeType,
+      sizeBytes: BigInt(body.sizeBytes),
+      lodTier: body.lodTier ?? null,
+      altText: body.altText ?? null,
+      posterAssetId: body.posterAssetId ?? null,
+      validationStatus: "PENDING",
+    });
+
+    await recordAudit(tx, {
+      actorStaffId: audit.actorStaffId,
+      action: "media.presigned",
+      entityType: "media_asset",
+      entityId: mediaAssetId,
+      after: {
+        productId: body.productId,
+        role: body.role,
+        assetType: body.assetType,
+        mimeType: body.mimeType,
+        sizeBytes: body.sizeBytes,
+        storageKey,
+        lodTier: body.lodTier ?? null,
+        posterAssetId: body.posterAssetId ?? null,
+      },
+      ipHash: audit.ipHash,
+      requestId: audit.requestId,
+    });
   });
 
   try {
@@ -208,39 +231,70 @@ export async function presignMediaUpload(
 export async function confirmMediaUpload(
   deps: MediaServiceDeps,
   mediaAssetId: string,
+  audit: AdminAuditContext,
 ): Promise<ConfirmMediaResponse> {
   const mediaQueue = requireMediaQueue(deps);
 
-  // Atomic idempotent PENDING -> PROCESSING transition guarantees at most one enqueue.
-  const transitioned = await transitionMediaPendingToProcessing(deps.prisma, mediaAssetId);
-  const row = await findMediaAssetById(deps.prisma, mediaAssetId);
+  // Atomic idempotent PENDING -> PROCESSING transition + audit log before enqueue (no DB tx across BullMQ).
+  const txResult = await deps.prisma.$transaction(async (tx) => {
+    const transitioned = await transitionMediaPendingToProcessing(tx, mediaAssetId);
+    const row = await findMediaAssetById(tx, mediaAssetId);
 
-  if (!row) {
-    throw new AppError({
-      statusCode: 404,
-      code: "NOT_FOUND",
-      message: "Media asset not found.",
+    if (!row) {
+      throw new AppError({
+        statusCode: 404,
+        code: "NOT_FOUND",
+        message: "Media asset not found.",
+      });
+    }
+
+    if (transitioned === 0) {
+      return { kind: "already_handled" as const, row };
+    }
+
+    const parsedKey = parsePendingStorageKey(row.storageKey);
+    if (!parsedKey) {
+      await markMediaAssetRejected(tx, row.id, "Invalid quarantine storage key");
+      return { kind: "invalid_key" as const, row };
+    }
+
+    await recordAudit(tx, {
+      actorStaffId: audit.actorStaffId,
+      action: "media.confirmed",
+      entityType: "media_asset",
+      entityId: row.id,
+      before: { validationStatus: "PENDING" },
+      after: {
+        validationStatus: "PROCESSING",
+        productId: parsedKey.productId,
+        role: parsedKey.role,
+        storageKey: row.storageKey,
+      },
+      ipHash: audit.ipHash,
+      requestId: audit.requestId,
     });
-  }
 
-  if (transitioned === 0) {
+    return { kind: "enqueuing" as const, row, parsedKey };
+  });
+
+  if (txResult.kind === "already_handled") {
     return {
-      id: row.id,
-      validationStatus: row.validationStatus,
-      validationError: row.validationError,
+      id: txResult.row.id,
+      validationStatus: txResult.row.validationStatus,
+      validationError: txResult.row.validationError,
       enqueued: false,
     };
   }
 
-  const parsedKey = parsePendingStorageKey(row.storageKey);
-  if (!parsedKey) {
-    await markMediaAssetRejected(deps.prisma, row.id, "Invalid quarantine storage key");
+  if (txResult.kind === "invalid_key") {
     throw new AppError({
       statusCode: 422,
       code: "MEDIA_INVALID",
       message: "Media asset has an invalid quarantine storage key.",
     });
   }
+
+  const { row, parsedKey } = txResult;
 
   try {
     await mediaQueue.add(
@@ -316,6 +370,18 @@ export async function updateMediaMetadata(
 
     if (body.posterAssetId !== undefined && body.posterAssetId !== null) {
       await assertReadyImagePoster(tx, body.posterAssetId, mediaAssetId);
+    } else if (
+      body.posterAssetId === null &&
+      (current.assetType === "GLB_MODEL" || current.assetType === "VIDEO")
+    ) {
+      const attachmentCount = await countProductMediaAttachmentsTx(tx, mediaAssetId);
+      if (attachmentCount > 0) {
+        throw new AppError({
+          statusCode: 422,
+          code: "POSTER_REQUIRED",
+          message: "Cannot remove posterAssetId from an attached GLB_MODEL or VIDEO asset.",
+        });
+      }
     }
 
     const updateData: Prisma.MediaAssetUncheckedUpdateInput = {};
@@ -531,6 +597,20 @@ export async function reorderProductMedia(
       for (const item of body.items) {
         if (item.isPrimary === true) {
           const row = foundById.get(item.productMediaId)!;
+          if (row.mediaAsset.validationStatus === "REJECTED") {
+            throw new AppError({
+              statusCode: 422,
+              code: "MEDIA_INVALID",
+              message: "Cannot mark a rejected media asset as primary.",
+            });
+          }
+          if (row.mediaAsset.validationStatus !== "READY") {
+            throw new AppError({
+              statusCode: 422,
+              code: "MEDIA_NOT_READY",
+              message: "Only READY media assets can be marked as primary.",
+            });
+          }
           const scopeKey = `${row.colorAttributeValueId ?? "__NULL__"}:${row.role}`;
           if (primaryScopes.has(scopeKey)) {
             throw new AppError({
