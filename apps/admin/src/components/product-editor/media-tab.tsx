@@ -111,6 +111,7 @@ export function MediaTab({ product, attributes, onRefresh }: MediaTabProps) {
   const [editingMeta, setEditingMeta] = useState<ProductMediaItem | null>(null);
   const [metaAltText, setMetaAltText] = useState("");
   const [metaPosterId, setMetaPosterId] = useState("");
+  const [metaError, setMetaError] = useState<string | null>(null);
   const [savingMeta, setSavingMeta] = useState(false);
 
   const selectedRoleConfig = ROLE_OPTIONS.find((opt) => opt.value === role) ?? ROLE_OPTIONS[0]!;
@@ -196,6 +197,15 @@ export function MediaTab({ product, attributes, onRefresh }: MediaTabProps) {
       return;
     }
 
+    if (needsPoster && !posterAssetId) {
+      setError(
+        readyImageAssets.length === 0
+          ? `Upload and validate a READY 2D image first — ${assetType === "GLB_MODEL" ? "3D models" : "videos"} require a poster fallback before uploading.`
+          : `Select a READY poster fallback image before uploading a ${assetType === "GLB_MODEL" ? "3D model" : "video"}.`,
+      );
+      return;
+    }
+
     const mimeType = inferMimeType(selectedFile, assetType);
     if (!uploadLimit.allowedMimeTypes.includes(mimeType)) {
       setError(
@@ -244,8 +254,7 @@ export function MediaTab({ product, attributes, onRefresh }: MediaTabProps) {
         role,
         colorAttributeValueId: colorValueId || null,
         posterAssetId: needsPoster && posterAssetId ? posterAssetId : null,
-        isPrimary:
-          role === "GALLERY_PRIMARY" && product.media.every((m) => m.role !== "GALLERY_PRIMARY"),
+        isPrimary: false,
         sortOrder: product.media.length,
       });
 
@@ -253,7 +262,7 @@ export function MediaTab({ product, attributes, onRefresh }: MediaTabProps) {
       setAltText("");
       if (fileInputRef.current) fileInputRef.current.value = "";
       setNotice(
-        `Uploaded and attached (${confirmed.validationStatus}). Worker validation will update automatically.`,
+        `Uploaded and attached (${confirmed.validationStatus}). Once READY, click Primary to promote it.`,
       );
       await onRefresh();
     } catch (err) {
@@ -287,14 +296,24 @@ export function MediaTab({ product, attributes, onRefresh }: MediaTabProps) {
   }
 
   async function handleSetPrimary(item: ProductMediaItem) {
+    if (item.mediaAsset.validationStatus !== "READY") {
+      setError("Only READY assets can be set as primary.");
+      return;
+    }
     setError(null);
     try {
       await adminApi.reorderProductMedia(product.id, {
-        items: product.media.map((m, idx) => ({
-          productMediaId: m.id,
-          sortOrder: idx,
-          ...(m.role === item.role ? { isPrimary: m.id === item.id } : {}),
-        })),
+        items: product.media.map((m, idx) => {
+          const sameScope =
+            m.role === item.role &&
+            m.colorAttributeValueId === item.colorAttributeValueId &&
+            m.variantId === item.variantId;
+          return {
+            productMediaId: m.id,
+            sortOrder: idx,
+            ...(sameScope ? { isPrimary: m.id === item.id } : {}),
+          };
+        }),
       });
       await onRefresh();
     } catch (err) {
@@ -370,27 +389,34 @@ export function MediaTab({ product, attributes, onRefresh }: MediaTabProps) {
     setEditingMeta(item);
     setMetaAltText(item.mediaAsset.altText ?? "");
     setMetaPosterId(item.mediaAsset.posterAssetId ?? "");
-    setError(null);
+    setMetaError(null);
   }
 
   async function handleSaveMeta(event: FormEvent) {
     event.preventDefault();
     if (!editingMeta) return;
+    const canSetPoster =
+      editingMeta.mediaAsset.assetType === "GLB_MODEL" ||
+      editingMeta.mediaAsset.assetType === "VIDEO";
+
+    if (canSetPoster && !metaPosterId) {
+      setMetaError("A READY poster fallback image is required for 3D models and videos.");
+      return;
+    }
+
     setSavingMeta(true);
-    setError(null);
+    setMetaError(null);
     try {
-      const canSetPoster =
-        editingMeta.mediaAsset.assetType === "GLB_MODEL" ||
-        editingMeta.mediaAsset.assetType === "VIDEO";
       await adminApi.updateMediaMetadata(editingMeta.mediaAssetId, {
         altText: metaAltText.trim() || null,
-        ...(canSetPoster ? { posterAssetId: metaPosterId || null } : {}),
+        ...(canSetPoster ? { posterAssetId: metaPosterId } : {}),
       });
       setEditingMeta(null);
+      setMetaError(null);
       setNotice("Media metadata updated.");
       await onRefresh();
     } catch (err) {
-      setError(getErrorMessage(err));
+      setMetaError(getErrorMessage(err));
     } finally {
       setSavingMeta(false);
     }
@@ -447,8 +473,18 @@ export function MediaTab({ product, attributes, onRefresh }: MediaTabProps) {
             />
             {needsPoster ? (
               <Select
-                label="Poster Fallback (Required for Display)"
-                placeholder="Select a READY image…"
+                label="Poster Fallback (Required)"
+                required
+                placeholder={
+                  readyImageAssets.length === 0
+                    ? "Upload a READY image first…"
+                    : "Select a READY image…"
+                }
+                hint={
+                  readyImageAssets.length === 0
+                    ? "Upload and wait for at least one 2D image to reach READY before uploading this asset."
+                    : undefined
+                }
                 value={posterAssetId}
                 onChange={(e) => setPosterAssetId(e.target.value)}
                 options={readyImageAssets}
@@ -473,7 +509,11 @@ export function MediaTab({ product, attributes, onRefresh }: MediaTabProps) {
                   : ""}
               </p>
             </div>
-            <Button type="submit" size="sm" disabled={uploading || !selectedFile}>
+            <Button
+              type="submit"
+              size="sm"
+              disabled={uploading || !selectedFile || (needsPoster && !posterAssetId)}
+            >
               <Upload className="h-3.5 w-3.5" />
               {uploading ? (uploadStep ?? "Uploading…") : "Upload & Attach"}
             </Button>
@@ -508,6 +548,16 @@ export function MediaTab({ product, attributes, onRefresh }: MediaTabProps) {
               const isCutout = item.role === "RACK_THUMBNAIL";
               const is3dOrVideo =
                 item.mediaAsset.assetType === "GLB_MODEL" || item.mediaAsset.assetType === "VIDEO";
+              const isReady = item.mediaAsset.validationStatus === "READY";
+              const scopeHasPrimary = product.media.some(
+                (m) =>
+                  m.isPrimary &&
+                  m.role === item.role &&
+                  m.colorAttributeValueId === item.colorAttributeValueId &&
+                  m.variantId === item.variantId,
+              );
+              const needsPrimaryPromotion =
+                item.role === "GALLERY_PRIMARY" && isReady && !item.isPrimary && !scopeHasPrimary;
 
               return (
                 <article
@@ -580,6 +630,11 @@ export function MediaTab({ product, attributes, onRefresh }: MediaTabProps) {
                             {item.mediaAsset.validationError}
                           </p>
                         ) : null}
+                        {needsPrimaryPromotion ? (
+                          <p className="border border-muted-gold/40 bg-[#faf6ee] px-2 py-1 text-[11px] text-[#6d5832]">
+                            Ready — click Primary below to promote this image for its scope.
+                          </p>
+                        ) : null}
                       </div>
                     </div>
 
@@ -606,6 +661,12 @@ export function MediaTab({ product, attributes, onRefresh }: MediaTabProps) {
                         <Button
                           variant="ghost"
                           size="sm"
+                          disabled={!isReady}
+                          title={
+                            isReady
+                              ? "Set as primary for this role and color scope"
+                              : "Asset must be READY before setting as primary"
+                          }
                           onClick={() => void handleSetPrimary(item)}
                         >
                           <Star className="h-3.5 w-3.5" />
@@ -832,12 +893,22 @@ export function MediaTab({ product, attributes, onRefresh }: MediaTabProps) {
       {/* Asset Metadata Edit Modal */}
       <Modal
         open={editingMeta !== null}
-        onClose={() => setEditingMeta(null)}
+        onClose={() => {
+          setEditingMeta(null);
+          setMetaError(null);
+        }}
         title="Edit Asset Metadata"
         size="sm"
         footer={
           <>
-            <Button variant="secondary" size="sm" onClick={() => setEditingMeta(null)}>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                setEditingMeta(null);
+                setMetaError(null);
+              }}
+            >
               Cancel
             </Button>
             <Button type="submit" form="media-meta-form" size="sm" disabled={savingMeta}>
@@ -847,6 +918,7 @@ export function MediaTab({ product, attributes, onRefresh }: MediaTabProps) {
         }
       >
         <form id="media-meta-form" onSubmit={handleSaveMeta} className="space-y-4">
+          {metaError ? <FormMessage tone="error">{metaError}</FormMessage> : null}
           <TextField
             label="Alt Text"
             value={metaAltText}
@@ -856,12 +928,30 @@ export function MediaTab({ product, attributes, onRefresh }: MediaTabProps) {
           (editingMeta.mediaAsset.assetType === "GLB_MODEL" ||
             editingMeta.mediaAsset.assetType === "VIDEO") ? (
             <Select
-              label="Poster Fallback Image"
-              placeholder="None selected"
+              label="Poster Fallback Image (Required)"
+              required
               value={metaPosterId}
-              onChange={(e) => setMetaPosterId(e.target.value)}
-              options={readyImageAssets}
-            />
+              onChange={(e) => {
+                setMetaPosterId(e.target.value);
+                setMetaError(null);
+              }}
+              hint={
+                readyImageAssets.length === 0
+                  ? "No READY images available on this product yet."
+                  : undefined
+              }
+            >
+              {!metaPosterId ? (
+                <option value="" disabled>
+                  Select a READY image…
+                </option>
+              ) : null}
+              {readyImageAssets.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </Select>
           ) : null}
         </form>
       </Modal>
