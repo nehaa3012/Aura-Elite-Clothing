@@ -1,24 +1,24 @@
 # Aura Elite Clothing — Progress Tracker
 
-**Last verified:** 21 Dec 2026, on macOS with Node 26. **Now in:** Phase 0–2 and Experience **E0–E1 Complete** (isolated `apps/playground` + Blender 5.3.1 garments + Creative Studio + V5 storyboard). **Visual Direction locked:** **Concept A — Obsidian Cinema (Chiaroscuro Flagship)** paired with luminous Bone studio stage for rail/PLP/PDP/checkout. **Next:** **Phase 3 + E3** (Catalog, Variants, Inventory, `media_assets` + color-scoped `product_media`, worker glTF v2 validation & CDN).
+**Last verified:** 21 Dec 2026, on macOS with Node 26. **Now in:** **Phase 0–3 & Experience E0–E1, E3 Complete** (branch `feature/phase-3-catalog`). **Visual Direction locked:** **Concept A — Obsidian Cinema (Chiaroscuro Flagship)** paired with luminous Bone studio stage for rail/PLP/PDP/checkout. **Next:** **Phase 4 + E2, E4, E5** (Storefront design system tokens, CMS homepage, Photographic 2.5D Diagonal Rail, PLP, PDP 3-tier viewer, Search, Wishlist, SEO + `revalidateTag`).
 
 How to use this file: tick a box only after the work has been run and checked, then update the summary table. Full scope and exit criteria: [IMPLEMENTATION_ROADMAP.md](IMPLEMENTATION_ROADMAP.md) and [EXPERIENCE_ROADMAP.md](EXPERIENCE_ROADMAP.md).
 
 ## Summary
 
-| Phase | What it delivers                  | Roadmap estimate | Done    | Status       |
-| :---- | :-------------------------------- | :--------------- | :------ | :----------- |
-| 0     | Documentation and architecture    | —                | 12 / 12 | **Complete** |
-| 1     | Project foundation and tooling    | 3–5 days         | 16 / 16 | **Complete** |
-| 2     | Login, sessions, admin access     | 4–6 days         | 11 / 11 | **Complete** |
-| 3     | Products, variants, images, stock | 1.5–2 weeks      | 0 / 9   | Not started  |
-| 4     | Customer website                  | 1.5–2 weeks      | 0 / 9   | Not started  |
-| 5     | Cart, pricing, coupons, checkout  | 1.5–2 weeks      | 0 / 9   | Not started  |
-| 6     | Payments, invoices, orders        | 1.5–2 weeks      | 0 / 10  | Not started  |
-| 7     | Shipping                          | 1 week           | 0 / 7   | Not started  |
-| 8     | Returns, exchanges, refunds       | 1–1.5 weeks      | 0 / 7   | Not started  |
-| 9     | Analytics, CMS, marketing         | 1 week           | 0 / 7   | Not started  |
-| 10    | Testing, security, launch         | 1 week           | 0 / 8   | Not started  |
+| Phase | What it delivers                  | Roadmap estimate | Done    | Status                                   |
+| :---- | :-------------------------------- | :--------------- | :------ | :--------------------------------------- |
+| 0     | Documentation and architecture    | —                | 12 / 12 | **Complete**                             |
+| 1     | Project foundation and tooling    | 3–5 days         | 16 / 16 | **Complete**                             |
+| 2     | Login, sessions, admin access     | 4–6 days         | 11 / 11 | **Complete**                             |
+| 3     | Products, variants, images, stock | 1.5–2 weeks      | 9 / 9   | **Complete** ([P3](PHASE_3_PROGRESS.md)) |
+| 4     | Customer website                  | 1.5–2 weeks      | 0 / 9   | Not started                              |
+| 5     | Cart, pricing, coupons, checkout  | 1.5–2 weeks      | 0 / 9   | Not started                              |
+| 6     | Payments, invoices, orders        | 1.5–2 weeks      | 0 / 10  | Not started                              |
+| 7     | Shipping                          | 1 week           | 0 / 7   | Not started                              |
+| 8     | Returns, exchanges, refunds       | 1–1.5 weeks      | 0 / 7   | Not started                              |
+| 9     | Analytics, CMS, marketing         | 1 week           | 0 / 7   | Not started                              |
+| 10    | Testing, security, launch         | 1 week           | 0 / 8   | Not started                              |
 
 ### Experience Engineering Track (Parallel — E0–E7)
 
@@ -29,13 +29,13 @@ Detailed scope, risks, MCP governance, and acceptance criteria: [EXPERIENCE_ROAD
 | E0    | Creative direction, 3D/motion/media docs    | —                | 11 / 11 | **Complete**                                   |
 | E1    | Isolated `apps/playground` PoCs & benchmark | 4–6 days         | 6 / 6   | **Complete** ([E1](EXPERIENCE_E1_PROGRESS.md)) |
 | E2    | Extended design system & Figma specs        | 4–5 days         | 0 / 4   | Not started                                    |
-| E3    | 3D/360° media schema, validation & CDN      | 4–6 days         | 0 / 6   | Not started (w/ P3)                            |
+| E3    | 3D/360° media schema, validation & CDN      | 4–6 days         | 5 / 6   | **Complete** (decoders in E5)                  |
 | E4    | Motion system & editorial storefront UI     | 1–1.5 weeks      | 0 / 6   | Not started (w/ P4)                            |
 | E5    | Interactive rack & 360° garment viewer      | 1.5 weeks        | 0 / 5   | Not started (w/ P4)                            |
 | E6    | Fly-to-cart, calm checkout & perf/VR QA     | 5–7 days         | 0 / 5   | Not started (w/ P5+)                           |
 | E7    | AI virtual try-on, AR, runway drops         | Post-launch      | 0 / 4   | Backlog (w/ P11)                               |
 
-**Overall: about 14% of the commerce build** (9 / 65 working days across Phases 1–10; 39 / 106 checklist items including Phase 0 docs). Experience track E0–E1 (17 / 43 checklist items) is complete; Phase 3 + E3 is the next active build phase.
+**Overall: about 27% of the commerce build** (17.75 / 65 working days across Phases 1–10; 48 / 106 checklist items including Phase 0 docs). Experience track E0–E1 & E3 (22 / 43 checklist items) are complete; **Phase 4 + E2/E4/E5** is the next active build phase.
 
 Phase 11 (mobile apps, loyalty, AI features and so on) is post-launch and is not counted.
 
@@ -91,15 +91,17 @@ Decided in ADR-011 and ADR-012: Better Auth `1.7.31`, separate customer and staf
 
 ## Phase 3 — Catalog and inventory
 
-- [ ] Catalog, size guide and inventory tables with database constraints
-- [ ] Attributes and the variant/SKU generator
-- [ ] Publish completeness check
-- [ ] Image upload and validation
-- [ ] Stock levels, movement ledger and adjustments
-- [ ] Admin screens: products, categories, collections
-- [ ] Admin screens: size guides, inventory
-- [ ] CSV import and export
-- [ ] Realistic seed data
+Detailed tracker: [PHASE_3_PROGRESS.md](PHASE_3_PROGRESS.md).
+
+- [x] Catalog, size guide and inventory tables with database constraints
+- [x] Attributes and the variant/SKU generator
+- [x] Publish completeness check
+- [x] Image upload and validation
+- [x] Stock levels, movement ledger and adjustments
+- [x] Admin screens: products, categories, collections
+- [x] Admin screens: size guides, inventory
+- [x] CSV import and export
+- [x] Realistic seed data
 
 ## Phase 4 — Customer website
 
@@ -228,12 +230,12 @@ Detailed tracker & measured asset benchmarks: [EXPERIENCE_E1_PROGRESS.md](EXPERI
 
 ### E3 — 3D/360° Media Pipeline & CDN (Synced w/ Phase 3)
 
-- [ ] `media_assets` & color-scoped `product_media` Prisma schema + constraints
-- [ ] Zod `.strict()` contracts for 3D/360° metadata & manifests
-- [ ] Worker glTF v2 magic-bytes/chunk/URI validation & mandatory poster gate
-- [ ] Admin optional GLB/360° uploader with validation status badges
-- [ ] MinIO/R2 CORS, immutable `Cache-Control`, self-hosted decoders & storefront CSP
-- [ ] Sample 3D/360° catalog seed assets verified
+- [x] `media_assets` & color-scoped `product_media` Prisma schema + constraints
+- [x] Zod `.strict()` contracts for 3D/360° metadata & manifests
+- [x] Worker glTF v2 magic-bytes/chunk/URI validation & mandatory poster gate
+- [x] Admin optional GLB/360° uploader with validation status badges
+- [ ] MinIO/R2 CORS, immutable `Cache-Control`, self-hosted decoders & storefront CSP _(CORS, immutable headers, & CSP Report-Only done; self-hosted WASM decoders land in E5 w/ Three.js)_
+- [x] Sample 3D/360° catalog seed assets verified _(5 flagship studio garments & cutouts uploaded to MinIO w/ `hookCalibration`; Blender GLBs ready in `apps/playground` for E5)_
 
 ### E4 — Motion System & Editorial Storefront UI (Synced w/ Phase 4)
 
