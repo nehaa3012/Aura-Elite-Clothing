@@ -254,4 +254,128 @@ describe("validateGlbBinary", () => {
     );
     expect(validateGlbBinary(glb).ok).toBe(false);
   });
+
+  it("parses JPEG SOF dimensions across consecutive 0xFF fill bytes and RST markers", () => {
+    // SOI + RST0 (standalone, no length) + 0xFF fill byte + SOF0 (width=2048, height=1024)
+    const jpegWithFill = Buffer.from([
+      0xff,
+      0xd8, // SOI
+      0xff,
+      0xd0, // RST0 (standalone)
+      0xff,
+      0xff,
+      0xc0, // fill byte 0xFF + SOF0 marker
+      0x00,
+      0x0b, // length = 11
+      0x08, // precision
+      0x04,
+      0x00, // height = 1024
+      0x08,
+      0x00, // width = 2048
+      0x01,
+      0x01,
+      0x11,
+      0x00,
+    ]);
+    const glb = buildGlb(
+      {
+        asset: { version: "2.0" },
+        buffers: [{ byteLength: jpegWithFill.byteLength }],
+        bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: jpegWithFill.byteLength }],
+        images: [{ bufferView: 0, mimeType: "image/jpeg" }],
+      },
+      jpegWithFill,
+    );
+
+    const okRes = validateGlbBinary(glb, { ...DEFAULT_GLB_LIMITS, maxTextureDim: 2048 });
+    expect(okRes.ok).toBe(true);
+    if (okRes.ok) {
+      expect(okRes.textureMaxDim).toBe(2048);
+    }
+
+    // Must NOT bypass maxTextureDim when over limit
+    const failRes = validateGlbBinary(glb, { ...DEFAULT_GLB_LIMITS, maxTextureDim: 1024 });
+    expect(failRes.ok).toBe(false);
+  });
+
+  it("rejects images with disallowed mimeType such as image/svg+xml or mismatched magic bytes", () => {
+    const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>');
+    const svgGlb = buildGlb(
+      {
+        asset: { version: "2.0" },
+        buffers: [{ byteLength: svg.byteLength }],
+        bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: svg.byteLength }],
+        images: [{ bufferView: 0, mimeType: "image/svg+xml" }],
+      },
+      svg,
+    );
+    expect(validateGlbBinary(svgGlb).ok).toBe(false);
+
+    const png = makeFakePngHeader(128, 128);
+    const mismatchGlb = buildGlb(
+      {
+        asset: { version: "2.0" },
+        buffers: [{ byteLength: png.byteLength }],
+        bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: png.byteLength }],
+        images: [{ bufferView: 0, mimeType: "image/jpeg" }],
+      },
+      png,
+    );
+    expect(validateGlbBinary(mismatchGlb).ok).toBe(false);
+
+    const corruptPng = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const corruptGlb = buildGlb(
+      {
+        asset: { version: "2.0" },
+        buffers: [{ byteLength: corruptPng.byteLength }],
+        bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: corruptPng.byteLength }],
+        images: [{ bufferView: 0, mimeType: "image/png" }],
+      },
+      corruptPng,
+    );
+    expect(validateGlbBinary(corruptGlb).ok).toBe(false);
+  });
+
+  it("validates KTX2 embedded image header and enforces maxTextureDim", () => {
+    const ktx2 = Buffer.alloc(80);
+    Buffer.from([0xab, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb, 0x0d, 0x0a, 0x1a, 0x0a]).copy(
+      ktx2,
+      0,
+    );
+    ktx2.writeUInt32LE(4096, 20); // pixelWidth
+    ktx2.writeUInt32LE(2048, 24); // pixelHeight
+
+    const glb = buildGlb(
+      {
+        asset: { version: "2.0" },
+        buffers: [{ byteLength: ktx2.byteLength }],
+        bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: ktx2.byteLength }],
+        images: [{ bufferView: 0, mimeType: "image/ktx2" }],
+      },
+      ktx2,
+    );
+
+    expect(validateGlbBinary(glb, { ...DEFAULT_GLB_LIMITS, maxTextureDim: 2048 }).ok).toBe(false);
+    const okRes = validateGlbBinary(glb, { ...DEFAULT_GLB_LIMITS, maxTextureDim: 4096 });
+    expect(okRes.ok).toBe(true);
+    if (okRes.ok) {
+      expect(okRes.textureMaxDim).toBe(4096);
+    }
+  });
+
+  it("rejects undeclared disallowed keys inside nested extensions objects", () => {
+    const nestedEvil = buildGlb({
+      asset: { version: "2.0" },
+      extensionsUsed: [],
+      materials: [
+        {
+          name: "Silk",
+          extensions: {
+            VENDOR_undeclared_evil: { url: "https://evil.example" },
+          },
+        },
+      ],
+    });
+    expect(validateGlbBinary(nestedEvil).ok).toBe(false);
+  });
 });

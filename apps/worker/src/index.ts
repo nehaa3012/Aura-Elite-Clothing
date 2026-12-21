@@ -56,15 +56,18 @@ emailWorker.on("failed", (job, err) => {
 const mediaWorker = new Worker<MediaValidationJobData>(
   QUEUE_NAMES.IMAGE_PROCESSING,
   async (job) => {
+    const isFinalAttempt = job.attemptsMade + 1 >= (job.opts.attempts ?? 1);
     await processMediaValidationJob(
       {
         prisma,
         storage,
+        redis: connection,
         logger,
         publicBucket: env.S3_BUCKET,
         privateBucket: env.S3_PRIVATE_BUCKET,
       },
       job.data,
+      { isFinalAttempt },
     );
   },
   { connection, concurrency: 2 },

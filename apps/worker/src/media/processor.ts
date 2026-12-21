@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   MEDIA_UPLOAD_LIMITS,
   mediaAssetMetadataSchema,
@@ -8,7 +8,7 @@ import {
 } from "@aura/contracts";
 import { Prisma, type PrismaClient } from "@aura/db";
 import type { Logger } from "@aura/logger";
-import type { MediaValidationJobData } from "@aura/queue";
+import type { MediaValidationJobData, Redis } from "@aura/queue";
 import {
   DEFAULT_IMMUTABLE_CACHE_CONTROL,
   StorageObjectTooLargeError,
@@ -19,15 +19,40 @@ import { validateAndNormalizeImage } from "./image-validator.js";
 import { validateVideoHeader } from "./video-validator.js";
 
 export const PENDING_UPLOAD_PREFIX = "uploads/pending/";
+export const MEDIA_VALIDATION_LOCK_TTL_SECONDS = 300;
 const MAX_ERROR_LENGTH = 500;
+const GENERIC_PROCESSING_ERROR = "Media validation failed due to a storage or processing error";
 const UTF8_DECODER = new TextDecoder("utf-8", { fatal: true });
+
+const RELEASE_LOCK_LUA = `
+if redis.call("GET", KEYS[1]) == ARGV[1] then
+  return redis.call("DEL", KEYS[1])
+end
+return 0
+`;
+
+export interface MediaValidationLockClient {
+  set: Redis["set"];
+  eval: Redis["eval"];
+}
 
 export interface MediaProcessorDeps {
   prisma: PrismaClient;
   storage: StorageProvider;
+  redis: MediaValidationLockClient;
   logger: Logger;
   publicBucket: string;
   privateBucket: string;
+}
+
+export interface ProcessMediaValidationOptions {
+  /**
+   * When true, unexpected/transient errors exhaust retries, mark the row REJECTED
+   * with a generic safe message, and delete the pending quarantine object.
+   * When false (default), transient errors leave the row intact and pending object
+   * untouched and rethrow so BullMQ retries the job.
+   */
+  isFinalAttempt?: boolean;
 }
 
 function sha256Hex(buffer: Buffer): string {
@@ -49,6 +74,37 @@ function sanitizeErrorMessage(err: unknown, fallback: string): string {
 
 function isUniqueConstraintError(err: unknown): boolean {
   return err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002";
+}
+
+function isNoSuchKeyError(err: unknown): boolean {
+  if (typeof err !== "object" || err === null) {
+    return false;
+  }
+  const candidate = err as {
+    name?: unknown;
+    Code?: unknown;
+    code?: unknown;
+    $metadata?: { httpStatusCode?: unknown };
+  };
+  return (
+    candidate.name === "NoSuchKey" ||
+    candidate.Code === "NoSuchKey" ||
+    candidate.code === "NoSuchKey" ||
+    candidate.$metadata?.httpStatusCode === 404
+  );
+}
+
+async function releaseValidationLock(
+  deps: MediaProcessorDeps,
+  lockKey: string,
+  lockToken: string,
+  mediaAssetId: string,
+): Promise<void> {
+  try {
+    await deps.redis.eval(RELEASE_LOCK_LUA, 1, lockKey, lockToken);
+  } catch (err) {
+    deps.logger.warn({ mediaAssetId, lockKey, err }, "Failed to release media validation lock");
+  }
 }
 
 async function rejectMediaAsset(
@@ -244,15 +300,19 @@ function getMaxBytesForAssetType(assetType: string): number | null {
  * Quarantine media validator worker.
  *
  * Security invariants:
+ * - Guards execution with a per-asset Redis NX lock released via Lua compare-and-delete.
  * - Reads strictly from `deps.privateBucket` using streaming byte caps (`getObjectBytesWithLimit`).
  * - Validates binary headers/structure before promoting to `deps.publicBucket` with immutable Cache-Control.
- * - Always deletes the pending object from `deps.privateBucket` (never `deps.publicBucket`) in `finally`.
+ * - Deletes the pending object from `deps.privateBucket` on completion, permanent failure, or final retry attempt;
+ *   preserves pending object and rethrows on non-final transient errors without leaking raw error text to DB.
  * - Never holds a database transaction open across S3 network calls.
  */
 export async function processMediaValidationJob(
   deps: MediaProcessorDeps,
   data: MediaValidationJobData,
+  options: ProcessMediaValidationOptions = {},
 ): Promise<void> {
+  const isFinalAttempt = options.isFinalAttempt ?? false;
   const validAssetId = uuidSchema.safeParse(data.mediaAssetId);
   const validProductId = uuidSchema.safeParse(data.productId);
   const validRole = productMediaRoleSchema.safeParse(data.role);
@@ -280,43 +340,65 @@ export async function processMediaValidationJob(
   const productId = validProductId.data;
   const role = validRole.data;
 
-  const row = await deps.prisma.mediaAsset.findUnique({
-    where: { id: mediaAssetId },
-  });
-
-  if (!row) {
-    deps.logger.warn({ mediaAssetId }, "MediaAsset row not found; skipping validation job");
-    return;
-  }
-
-  if (row.validationStatus === "READY" || row.validationStatus === "REJECTED") {
+  const lockKey = `media:validate:${mediaAssetId}`;
+  const lockToken = randomUUID();
+  const acquired = await deps.redis.set(
+    lockKey,
+    lockToken,
+    "EX",
+    MEDIA_VALIDATION_LOCK_TTL_SECONDS,
+    "NX",
+  );
+  if (acquired !== "OK") {
     deps.logger.debug(
-      { mediaAssetId, validationStatus: row.validationStatus },
-      "MediaAsset already finalized; skipping validation job",
+      { mediaAssetId },
+      "MediaAsset validation already locked by another worker; skipping duplicate job",
     );
     return;
   }
 
-  if (row.validationStatus === "PENDING") {
-    await deps.prisma.mediaAsset.updateMany({
-      where: { id: row.id, validationStatus: "PENDING" },
-      data: { validationStatus: "PROCESSING", validationError: null },
-    });
-  }
-
-  const pendingKey = row.storageKey;
-  if (!pendingKey.startsWith(PENDING_UPLOAD_PREFIX)) {
-    deps.logger.error(
-      { mediaAssetId, storageKey: pendingKey },
-      "Refusing to process or delete non-quarantine storage key",
-    );
-    await rejectMediaAsset(deps.prisma, row.id, "Invalid quarantine storage key");
-    return;
-  }
+  let pendingKeyToDelete: string | null = null;
+  let shouldDeletePending = false;
 
   try {
+    const row = await deps.prisma.mediaAsset.findUnique({
+      where: { id: mediaAssetId },
+    });
+
+    if (!row) {
+      deps.logger.warn({ mediaAssetId }, "MediaAsset row not found; skipping validation job");
+      return;
+    }
+
+    if (row.validationStatus === "READY" || row.validationStatus === "REJECTED") {
+      deps.logger.debug(
+        { mediaAssetId, validationStatus: row.validationStatus },
+        "MediaAsset already finalized; skipping validation job",
+      );
+      return;
+    }
+
+    if (row.validationStatus === "PENDING") {
+      await deps.prisma.mediaAsset.updateMany({
+        where: { id: row.id, validationStatus: "PENDING" },
+        data: { validationStatus: "PROCESSING", validationError: null },
+      });
+    }
+
+    const pendingKey = row.storageKey;
+    if (!pendingKey.startsWith(PENDING_UPLOAD_PREFIX)) {
+      deps.logger.error(
+        { mediaAssetId, storageKey: pendingKey },
+        "Refusing to process or delete non-quarantine storage key",
+      );
+      await rejectMediaAsset(deps.prisma, row.id, "Invalid quarantine storage key");
+      return;
+    }
+    pendingKeyToDelete = pendingKey;
+
     const maxBytes = getMaxBytesForAssetType(row.assetType);
     if (maxBytes === null) {
+      shouldDeletePending = true;
       await rejectMediaAsset(
         deps.prisma,
         row.id,
@@ -333,6 +415,7 @@ export async function processMediaValidationJob(
 
     const validation = await validateMediaAssetPayload(deps, row, objectResult.body);
     if (!validation.ok) {
+      shouldDeletePending = true;
       await rejectMediaAsset(deps.prisma, row.id, validation.error);
       deps.logger.info({ mediaAssetId, reason: validation.error }, "MediaAsset rejected");
       return;
@@ -385,7 +468,7 @@ export async function processMediaValidationJob(
       updateData.metadataJson = payload.metadataJson;
     }
 
-    await deps.prisma.mediaAsset.updateMany({
+    const updated = await deps.prisma.mediaAsset.updateMany({
       where: {
         id: row.id,
         validationStatus: { in: ["PENDING", "PROCESSING"] },
@@ -393,31 +476,68 @@ export async function processMediaValidationJob(
       data: updateData,
     });
 
-    deps.logger.info(
-      { mediaAssetId, assetType: row.assetType, storageKey: publicKey },
-      "MediaAsset validated and promoted",
-    );
-  } catch (err) {
-    const message =
-      err instanceof StorageObjectTooLargeError
-        ? err.message
-        : isUniqueConstraintError(err)
-          ? "Duplicate media asset with identical content already exists for this product and role"
-          : sanitizeErrorMessage(err, "Media validation failed");
+    shouldDeletePending = true;
 
-    await rejectMediaAsset(deps.prisma, row.id, message);
-    deps.logger.warn({ mediaAssetId, err }, "MediaAsset validation failed; marked REJECTED");
-  } finally {
-    try {
-      await deps.storage.deleteObject({
-        bucket: deps.privateBucket,
-        key: pendingKey,
-      });
-    } catch (err) {
+    if (updated.count > 0) {
+      deps.logger.info(
+        { mediaAssetId, assetType: row.assetType, storageKey: publicKey },
+        "MediaAsset validated and promoted",
+      );
+    } else {
       deps.logger.warn(
-        { mediaAssetId, key: pendingKey, err },
-        "Failed to delete pending quarantine object from private bucket",
+        { mediaAssetId, storageKey: publicKey },
+        "MediaAsset status changed concurrently before promotion commit",
       );
     }
+  } catch (err) {
+    if (err instanceof StorageObjectTooLargeError) {
+      shouldDeletePending = true;
+      await rejectMediaAsset(deps.prisma, mediaAssetId, err.message);
+      deps.logger.info({ mediaAssetId, reason: err.message }, "Oversized MediaAsset rejected");
+      return;
+    }
+    if (isNoSuchKeyError(err)) {
+      shouldDeletePending = true;
+      const reason = "Uploaded media object was not found in quarantine storage";
+      await rejectMediaAsset(deps.prisma, mediaAssetId, reason);
+      deps.logger.info({ mediaAssetId }, reason);
+      return;
+    }
+    if (isUniqueConstraintError(err)) {
+      shouldDeletePending = true;
+      const reason =
+        "Duplicate media asset with identical content already exists for this product and role";
+      await rejectMediaAsset(deps.prisma, mediaAssetId, reason);
+      deps.logger.info({ mediaAssetId }, reason);
+      return;
+    }
+
+    deps.logger.error(
+      { mediaAssetId, isFinalAttempt, err },
+      "Unexpected error during media validation",
+    );
+
+    if (isFinalAttempt) {
+      shouldDeletePending = true;
+      await rejectMediaAsset(deps.prisma, mediaAssetId, GENERIC_PROCESSING_ERROR);
+      return;
+    }
+
+    throw err;
+  } finally {
+    if (shouldDeletePending && pendingKeyToDelete) {
+      try {
+        await deps.storage.deleteObject({
+          bucket: deps.privateBucket,
+          key: pendingKeyToDelete,
+        });
+      } catch (err) {
+        deps.logger.warn(
+          { mediaAssetId, key: pendingKeyToDelete, err },
+          "Failed to delete pending quarantine object from private bucket",
+        );
+      }
+    }
+    await releaseValidationLock(deps, lockKey, lockToken, mediaAssetId);
   }
 }

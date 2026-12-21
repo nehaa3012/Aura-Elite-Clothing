@@ -20,6 +20,18 @@ export const ALLOWED_GLTF_EXTENSIONS: ReadonlySet<string> = new Set([
   "KHR_materials_unlit",
 ]);
 
+export const ALLOWED_GLTF_IMAGE_MIME_TYPES: ReadonlySet<string> = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "image/ktx2",
+]);
+
+const KTX2_IDENTIFIER = Buffer.from([
+  0xab, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb, 0x0d, 0x0a, 0x1a, 0x0a,
+]);
+const KTX2_MIN_HEADER_BYTES = 80;
+
 export interface GlbValidationLimits {
   maxBytes: number;
   maxTriangles: number;
@@ -102,16 +114,34 @@ function readPngDimensions(slice: Buffer): { width: number; height: number } | n
 function readJpegDimensions(slice: Buffer): { width: number; height: number } | null {
   if (slice.byteLength < 4 || slice[0] !== 0xff || slice[1] !== 0xd8) return null;
   let offset = 2;
-  while (offset + 4 <= slice.byteLength) {
+  while (offset < slice.byteLength) {
     if (slice[offset] !== 0xff) {
+      return null;
+    }
+    // Skip consecutive 0xFF fill bytes per ISO/IEC 10918-1 B.1.1.2.
+    while (offset < slice.byteLength && slice[offset] === 0xff) {
       offset += 1;
+    }
+    if (offset >= slice.byteLength) break;
+
+    const marker = slice[offset];
+    offset += 1;
+    if (marker === undefined) break;
+
+    // Standalone markers without a length field: SOI, EOI, TEM, RST0-RST7.
+    if (
+      marker === 0xd8 ||
+      marker === 0xd9 ||
+      marker === 0x01 ||
+      (marker >= 0xd0 && marker <= 0xd7)
+    ) {
       continue;
     }
-    const marker = slice[offset + 1];
-    offset += 2;
-    if (marker === undefined || marker === 0xd8 || marker === 0xd9 || marker === 0x01) {
-      continue;
+    // Stop at SOS (start of entropy-coded scan data); SOF must precede SOS.
+    if (marker === 0xda || marker === 0x00) {
+      break;
     }
+
     if (offset + 2 > slice.byteLength) break;
     const segmentLength = slice.readUInt16BE(offset);
     if (segmentLength < 2 || offset + segmentLength > slice.byteLength) break;
@@ -176,8 +206,77 @@ function readWebpDimensions(slice: Buffer): { width: number; height: number } | 
   return null;
 }
 
-function readEmbeddedImageDimensions(slice: Buffer): { width: number; height: number } | null {
-  return readPngDimensions(slice) ?? readJpegDimensions(slice) ?? readWebpDimensions(slice);
+function readKtx2Dimensions(slice: Buffer): { width: number; height: number } | null {
+  if (slice.byteLength < KTX2_MIN_HEADER_BYTES) return null;
+  if (!slice.subarray(0, KTX2_IDENTIFIER.byteLength).equals(KTX2_IDENTIFIER)) return null;
+  // KTX 2.0 header layout: 12-byte identifier, vkFormat (12), typeSize (16), pixelWidth (20), pixelHeight (24)
+  const width = slice.readUInt32LE(20);
+  const height = slice.readUInt32LE(24);
+  return width > 0 && height > 0 ? { width, height } : null;
+}
+
+function readDeclaredImageDimensions(
+  slice: Buffer,
+  mimeType: string,
+): { width: number; height: number } | null {
+  switch (mimeType) {
+    case "image/png":
+      return readPngDimensions(slice);
+    case "image/jpeg":
+      return readJpegDimensions(slice);
+    case "image/webp":
+      return readWebpDimensions(slice);
+    case "image/ktx2":
+      return readKtx2Dimensions(slice);
+    default:
+      return null;
+  }
+}
+
+function validateNestedExtensions(
+  root: Record<string, unknown>,
+): { ok: true; extensions: Set<string> } | { ok: false; error: string } {
+  const found = new Set<string>();
+  const stack: unknown[] = [root];
+
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (Array.isArray(current)) {
+      for (const item of current) {
+        if (typeof item === "object" && item !== null) {
+          stack.push(item);
+        }
+      }
+      continue;
+    }
+    if (!isPlainObject(current)) {
+      continue;
+    }
+
+    if (Object.hasOwn(current, "extensions") && current["extensions"] !== undefined) {
+      const extObj = current["extensions"];
+      if (!isPlainObject(extObj)) {
+        return { ok: false, error: "glTF nested extensions field must be an object" };
+      }
+      for (const extName of Object.keys(extObj)) {
+        if (!ALLOWED_GLTF_EXTENSIONS.has(extName)) {
+          return {
+            ok: false,
+            error: `Disallowed glTF extension in nested extensions object: ${extName}`,
+          };
+        }
+        found.add(extName);
+      }
+    }
+
+    for (const value of Object.values(current)) {
+      if (typeof value === "object" && value !== null) {
+        stack.push(value);
+      }
+    }
+  }
+
+  return { ok: true, extensions: found };
 }
 
 /**
@@ -296,6 +395,11 @@ export function validateGlbBinary(
     }
   }
 
+  const nestedExtRes = validateNestedExtensions(gltf);
+  if (!nestedExtRes.ok) {
+    return nestedExtRes;
+  }
+
   const buffers = gltf["buffers"];
   if (buffers !== undefined) {
     if (!Array.isArray(buffers)) {
@@ -337,42 +441,52 @@ export function validateGlbBinary(
       if (Object.hasOwn(img, "uri") && img["uri"] !== undefined) {
         return { ok: false, error: "External and data URIs in glTF images are forbidden" };
       }
+      const rawMime = img["mimeType"];
+      if (typeof rawMime !== "string") {
+        return { ok: false, error: "glTF image entry must declare an allowed mimeType" };
+      }
+      const mimeType = rawMime.trim().toLowerCase();
+      if (!ALLOWED_GLTF_IMAGE_MIME_TYPES.has(mimeType)) {
+        return { ok: false, error: `Disallowed glTF image mimeType: ${mimeType}` };
+      }
       const bufferViewIdx = img["bufferView"];
-      if (bufferViewIdx !== undefined) {
-        if (
-          !isNonNegativeInt(bufferViewIdx) ||
-          !Array.isArray(bufferViews) ||
-          bufferViewIdx >= bufferViews.length
-        ) {
-          return { ok: false, error: "glTF image references an invalid bufferView" };
-        }
-        const bv = bufferViews[bufferViewIdx];
-        if (!isPlainObject(bv) || !binBytes) {
-          return { ok: false, error: "glTF image bufferView cannot be resolved from BIN chunk" };
-        }
-        const byteOffset = bv["byteOffset"] === undefined ? 0 : bv["byteOffset"];
-        const byteLength = bv["byteLength"];
-        if (
-          !isNonNegativeInt(byteOffset) ||
-          !isNonNegativeInt(byteLength) ||
-          byteOffset > binBytes.byteLength ||
-          byteLength > binBytes.byteLength - byteOffset
-        ) {
-          return { ok: false, error: "glTF image bufferView exceeds BIN chunk bounds" };
-        }
-        const dims = readEmbeddedImageDimensions(
-          binBytes.subarray(byteOffset, byteOffset + byteLength),
-        );
-        if (dims) {
-          const maxDim = Math.max(dims.width, dims.height);
-          textureMaxDim = textureMaxDim === null ? maxDim : Math.max(textureMaxDim, maxDim);
-          if (limits.maxTextureDim !== undefined && maxDim > limits.maxTextureDim) {
-            return {
-              ok: false,
-              error: `Embedded texture dimension ${maxDim}px exceeds limit ${limits.maxTextureDim}px`,
-            };
-          }
-        }
+      if (
+        bufferViewIdx === undefined ||
+        !isNonNegativeInt(bufferViewIdx) ||
+        !Array.isArray(bufferViews) ||
+        bufferViewIdx >= bufferViews.length
+      ) {
+        return { ok: false, error: "glTF image must reference a valid bufferView" };
+      }
+      const bv = bufferViews[bufferViewIdx];
+      if (!isPlainObject(bv) || !binBytes) {
+        return { ok: false, error: "glTF image bufferView cannot be resolved from BIN chunk" };
+      }
+      const byteOffset = bv["byteOffset"] === undefined ? 0 : bv["byteOffset"];
+      const byteLength = bv["byteLength"];
+      if (
+        !isNonNegativeInt(byteOffset) ||
+        !isNonNegativeInt(byteLength) ||
+        byteOffset > binBytes.byteLength ||
+        byteLength > binBytes.byteLength - byteOffset
+      ) {
+        return { ok: false, error: "glTF image bufferView exceeds BIN chunk bounds" };
+      }
+      const imageSlice = binBytes.subarray(byteOffset, byteOffset + byteLength);
+      const dims = readDeclaredImageDimensions(imageSlice, mimeType);
+      if (!dims) {
+        return {
+          ok: false,
+          error: `Embedded glTF image bytes do not match valid ${mimeType} header`,
+        };
+      }
+      const maxDim = Math.max(dims.width, dims.height);
+      textureMaxDim = textureMaxDim === null ? maxDim : Math.max(textureMaxDim, maxDim);
+      if (limits.maxTextureDim !== undefined && maxDim > limits.maxTextureDim) {
+        return {
+          ok: false,
+          error: `Embedded texture dimension ${maxDim}px exceeds limit ${limits.maxTextureDim}px`,
+        };
       }
     }
   }
@@ -442,7 +556,11 @@ export function validateGlbBinary(
     }
   }
 
-  const allExtensions = new Set([...extUsedRes.items, ...extReqRes.items]);
+  const allExtensions = new Set([
+    ...extUsedRes.items,
+    ...extReqRes.items,
+    ...nestedExtRes.extensions,
+  ]);
   let compressionCodec: string | null = null;
   if (allExtensions.has("KHR_draco_mesh_compression")) {
     compressionCodec = "draco";

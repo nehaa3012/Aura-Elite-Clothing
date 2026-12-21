@@ -189,15 +189,18 @@ describe("media validation processor and cleanup (Postgres + Redis)", () => {
     const worker = new Worker<MediaValidationJobData>(
       QUEUE_NAMES.IMAGE_PROCESSING,
       async (job) => {
+        const isFinalAttempt = job.attemptsMade + 1 >= (job.opts.attempts ?? 1);
         await processMediaValidationJob(
           {
             prisma,
             storage,
+            redis,
             logger: silentLogger,
             publicBucket: PUBLIC_BUCKET,
             privateBucket: PRIVATE_BUCKET,
           },
           job.data,
+          { isFinalAttempt },
         );
       },
       { connection: redis, concurrency: 1 },
@@ -262,6 +265,7 @@ describe("media validation processor and cleanup (Postgres + Redis)", () => {
       {
         prisma,
         storage,
+        redis,
         logger: silentLogger,
         publicBucket: PUBLIC_BUCKET,
         privateBucket: PRIVATE_BUCKET,
@@ -306,6 +310,7 @@ describe("media validation processor and cleanup (Postgres + Redis)", () => {
       {
         prisma,
         storage,
+        redis,
         logger: silentLogger,
         publicBucket: PUBLIC_BUCKET,
         privateBucket: PRIVATE_BUCKET,
@@ -363,6 +368,7 @@ describe("media validation processor and cleanup (Postgres + Redis)", () => {
       {
         prisma,
         storage,
+        redis,
         logger: silentLogger,
         publicBucket: PUBLIC_BUCKET,
         privateBucket: PRIVATE_BUCKET,
@@ -413,6 +419,7 @@ describe("media validation processor and cleanup (Postgres + Redis)", () => {
       {
         prisma,
         storage,
+        redis,
         logger: silentLogger,
         publicBucket: PUBLIC_BUCKET,
         privateBucket: PRIVATE_BUCKET,
@@ -549,5 +556,231 @@ describe("media validation processor and cleanup (Postgres + Redis)", () => {
     expect(freshRow.validationStatus).toBe("PENDING");
     expect(readyRow.validationStatus).toBe("READY");
     expect(unsafeRow.validationStatus).toBe("REJECTED");
+  });
+
+  it("uses a per-asset Redis lock so concurrent duplicate jobs never clobber a PROCESSING asset", async () => {
+    const productId = generateUuidV7();
+    const mediaAssetId = generateUuidV7();
+    const pendingKey = `uploads/pending/${mediaAssetId}.png`;
+
+    const png = await sharp({
+      create: { width: 24, height: 24, channels: 3, background: { r: 60, g: 120, b: 180 } },
+    })
+      .png()
+      .toBuffer();
+    storage.seed(PRIVATE_BUCKET, pendingKey, png, "image/png");
+
+    // Pre-transitioned to PROCESSING by API (Task 6 contract)
+    await prisma.mediaAsset.create({
+      data: {
+        id: mediaAssetId,
+        storageKey: pendingKey,
+        assetType: "IMAGE",
+        mimeType: "image/png",
+        sizeBytes: BigInt(png.byteLength),
+        validationStatus: "PROCESSING",
+      },
+    });
+
+    let getCalls = 0;
+    let putCalls = 0;
+    const slowStorage: StorageProvider = {
+      createPresignedPut: (input) => storage.createPresignedPut(input),
+      async getObjectBytesWithLimit(input) {
+        getCalls += 1;
+        await new Promise((resolve) => setTimeout(resolve, 120));
+        return storage.getObjectBytesWithLimit(input);
+      },
+      async putImmutableObject(input) {
+        putCalls += 1;
+        return storage.putImmutableObject(input);
+      },
+      deleteObject: (input) => storage.deleteObject(input),
+      getPublicUrl: (key) => storage.getPublicUrl(key),
+    };
+
+    const deps = {
+      prisma,
+      storage: slowStorage,
+      redis,
+      logger: silentLogger,
+      publicBucket: PUBLIC_BUCKET,
+      privateBucket: PRIVATE_BUCKET,
+    };
+
+    await Promise.all([
+      processMediaValidationJob(deps, { mediaAssetId, productId, role: "GALLERY_PRIMARY" }),
+      processMediaValidationJob(deps, { mediaAssetId, productId, role: "GALLERY_PRIMARY" }),
+    ]);
+
+    const row = await prisma.mediaAsset.findUniqueOrThrow({ where: { id: mediaAssetId } });
+    expect(row.validationStatus).toBe("READY");
+    expect(row.validationError).toBeNull();
+    expect(getCalls).toBe(1);
+    expect(putCalls).toBe(1);
+    expect(storage.deleteCalls).toHaveLength(1);
+    expect(storage.has(PRIVATE_BUCKET, pendingKey)).toBe(false);
+    expect(await redis.get(`media:validate:${mediaAssetId}`)).toBeNull();
+  });
+
+  it("marks StorageObjectTooLargeError and NoSuchKey as permanent REJECTED and cleans up pendingKey", async () => {
+    const productId = generateUuidV7();
+    const oversizedId = generateUuidV7();
+    const oversizedKey = `uploads/pending/${oversizedId}.jpg`;
+
+    storage.seed(PRIVATE_BUCKET, oversizedKey, Buffer.from("tiny"), "image/jpeg");
+    await prisma.mediaAsset.create({
+      data: {
+        id: oversizedId,
+        storageKey: oversizedKey,
+        assetType: "IMAGE",
+        mimeType: "image/jpeg",
+        sizeBytes: 4n,
+        validationStatus: "PROCESSING",
+      },
+    });
+
+    const oversizedStorage: StorageProvider = {
+      createPresignedPut: (input) => storage.createPresignedPut(input),
+      async getObjectBytesWithLimit(input) {
+        throw new StorageObjectTooLargeError(input.maxBytes, input.maxBytes + 1024);
+      },
+      putImmutableObject: (input) => storage.putImmutableObject(input),
+      deleteObject: (input) => storage.deleteObject(input),
+      getPublicUrl: (key) => storage.getPublicUrl(key),
+    };
+
+    await processMediaValidationJob(
+      {
+        prisma,
+        storage: oversizedStorage,
+        redis,
+        logger: silentLogger,
+        publicBucket: PUBLIC_BUCKET,
+        privateBucket: PRIVATE_BUCKET,
+      },
+      { mediaAssetId: oversizedId, productId, role: "GALLERY_PRIMARY" },
+    );
+
+    const oversizedRow = await prisma.mediaAsset.findUniqueOrThrow({ where: { id: oversizedId } });
+    expect(oversizedRow.validationStatus).toBe("REJECTED");
+    expect(oversizedRow.validationError).toContain("exceeds maximum allowed size");
+    expect(storage.has(PRIVATE_BUCKET, oversizedKey)).toBe(false);
+
+    const missingId = generateUuidV7();
+    const missingKey = `uploads/pending/${missingId}.jpg`;
+    await prisma.mediaAsset.create({
+      data: {
+        id: missingId,
+        storageKey: missingKey,
+        assetType: "IMAGE",
+        mimeType: "image/jpeg",
+        sizeBytes: 100n,
+        validationStatus: "PROCESSING",
+      },
+    });
+
+    const missingStorage: StorageProvider = {
+      createPresignedPut: (input) => storage.createPresignedPut(input),
+      async getObjectBytesWithLimit() {
+        const err = new Error("The specified key does not exist.");
+        err.name = "NoSuchKey";
+        throw err;
+      },
+      putImmutableObject: (input) => storage.putImmutableObject(input),
+      deleteObject: (input) => storage.deleteObject(input),
+      getPublicUrl: (key) => storage.getPublicUrl(key),
+    };
+
+    await processMediaValidationJob(
+      {
+        prisma,
+        storage: missingStorage,
+        redis,
+        logger: silentLogger,
+        publicBucket: PUBLIC_BUCKET,
+        privateBucket: PRIVATE_BUCKET,
+      },
+      { mediaAssetId: missingId, productId, role: "GALLERY_PRIMARY" },
+    );
+
+    const missingRow = await prisma.mediaAsset.findUniqueOrThrow({ where: { id: missingId } });
+    expect(missingRow.validationStatus).toBe("REJECTED");
+    expect(missingRow.validationError).toBe(
+      "Uploaded media object was not found in quarantine storage",
+    );
+    expect(storage.deleteCalls.some((c) => c.key === missingKey)).toBe(true);
+  });
+
+  it("rethrows transient S3 errors without leaking raw text or deleting pendingKey, and finalizes generically on final attempt", async () => {
+    const productId = generateUuidV7();
+    const mediaAssetId = generateUuidV7();
+    const pendingKey = `uploads/pending/${mediaAssetId}.jpg`;
+    const secretErrorMessage = "S3 503 at http://internal-minio:9000/?token=super-secret";
+
+    storage.seed(PRIVATE_BUCKET, pendingKey, Buffer.from("pending-bytes"), "image/jpeg");
+    await prisma.mediaAsset.create({
+      data: {
+        id: mediaAssetId,
+        storageKey: pendingKey,
+        assetType: "IMAGE",
+        mimeType: "image/jpeg",
+        sizeBytes: 13n,
+        validationStatus: "PROCESSING",
+      },
+    });
+
+    const failingStorage: StorageProvider = {
+      createPresignedPut: (input) => storage.createPresignedPut(input),
+      async getObjectBytesWithLimit() {
+        throw new Error(secretErrorMessage);
+      },
+      putImmutableObject: (input) => storage.putImmutableObject(input),
+      deleteObject: (input) => storage.deleteObject(input),
+      getPublicUrl: (key) => storage.getPublicUrl(key),
+    };
+
+    const deps = {
+      prisma,
+      storage: failingStorage,
+      redis,
+      logger: silentLogger,
+      publicBucket: PUBLIC_BUCKET,
+      privateBucket: PRIVATE_BUCKET,
+    };
+
+    // Non-final attempt: rethrows, preserves pendingKey, keeps PROCESSING, releases lock
+    await expect(
+      processMediaValidationJob(
+        deps,
+        { mediaAssetId, productId, role: "GALLERY_PRIMARY" },
+        { isFinalAttempt: false },
+      ),
+    ).rejects.toThrow(secretErrorMessage);
+
+    let row = await prisma.mediaAsset.findUniqueOrThrow({ where: { id: mediaAssetId } });
+    expect(row.validationStatus).toBe("PROCESSING");
+    expect(row.validationError).toBeNull();
+    expect(storage.has(PRIVATE_BUCKET, pendingKey)).toBe(true);
+    expect(storage.deleteCalls).toHaveLength(0);
+    expect(await redis.get(`media:validate:${mediaAssetId}`)).toBeNull();
+
+    // Final attempt: marks REJECTED with generic safe message (no leaked internals) and deletes pendingKey
+    await processMediaValidationJob(
+      deps,
+      { mediaAssetId, productId, role: "GALLERY_PRIMARY" },
+      { isFinalAttempt: true },
+    );
+
+    row = await prisma.mediaAsset.findUniqueOrThrow({ where: { id: mediaAssetId } });
+    expect(row.validationStatus).toBe("REJECTED");
+    expect(row.validationError).toBe(
+      "Media validation failed due to a storage or processing error",
+    );
+    expect(row.validationError).not.toContain("internal-minio");
+    expect(row.validationError).not.toContain("super-secret");
+    expect(storage.has(PRIVATE_BUCKET, pendingKey)).toBe(false);
+    expect(storage.deleteCalls).toHaveLength(1);
+    expect(await redis.get(`media:validate:${mediaAssetId}`)).toBeNull();
   });
 });
