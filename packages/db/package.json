@@ -7,6 +7,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "import": "./dist/testing.js"
     }
   },
   "scripts": {
@@ -28,8 +32,12 @@
     "pg": "^8.15.0"
   },
   "devDependencies": {
+    "@aura/contracts": "workspace:*",
+    "@aura/domain": "workspace:*",
     "@aura/eslint-config": "workspace:*",
+    "@aura/storage": "workspace:*",
     "@aura/typescript-config": "workspace:*",
+    "@aura/utils": "workspace:*",
     "@types/node": "^22.15.0",
     "@types/pg": "^8.15.0",
     "eslint": "^9.26.0",

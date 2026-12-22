@@ -9,10 +9,16 @@ const testEnv = loadApiEnv({
   LOG_LEVEL: "silent",
   DATABASE_URL: "postgresql://aura:aura@localhost:5432/aura_elite",
   REDIS_URL: "redis://localhost:6379",
-  AUTH_SECRET: "a".repeat(32),
-  SESSION_SECRET: "b".repeat(32),
-  MFA_ENCRYPTION_KEY: "c".repeat(32),
+  CUSTOMER_AUTH_SECRET: "a".repeat(32),
+  STAFF_AUTH_SECRET: `1:${"b".repeat(32)}`,
+  OUTBOX_ENCRYPTION_KEY: "c".repeat(32),
   REVALIDATION_SECRET: "d".repeat(32),
+  S3_REGION: "auto",
+  S3_BUCKET: "aura-elite-media",
+  S3_PRIVATE_BUCKET: "aura-elite-private",
+  S3_ACCESS_KEY: "test-access-key",
+  S3_SECRET_KEY: "test-secret-key",
+  S3_PUBLIC_BASE_URL: "http://localhost:9000/aura-elite-media",
 });
 
 const silentLogger = createLogger({ service: "aura-api-test", env: "test", level: "silent" });

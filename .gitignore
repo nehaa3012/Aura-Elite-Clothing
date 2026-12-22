@@ -35,3 +35,6 @@ Thumbs.db
 # Testing
 playwright-report/
 test-results/
+
+# Local execution scratch artifacts
+.superpowers/

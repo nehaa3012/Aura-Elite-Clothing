@@ -1,5 +1,8 @@
-import { type JobsOptions } from "bullmq";
+import { Queue, type JobsOptions } from "bullmq";
 import { Redis } from "ioredis";
+
+export type { Redis };
+export { sealPayload, openPayload } from "./sealed-payload.js";
 
 export const QUEUE_NAMES = {
   EMAIL: "email",
@@ -10,11 +13,51 @@ export const QUEUE_NAMES = {
   SHIPMENT_TRACKING: "shipment-tracking",
   REFUND_RECONCILIATION: "refund-reconciliation",
   IMAGE_PROCESSING: "image-processing",
+  MEDIA_CLEANUP: "media-cleanup",
+  CATALOG_IMPORT: "catalog-import",
   CART_ABANDONMENT: "cart-abandonment",
   ANALYTICS: "analytics",
 } as const;
 
 export type QueueName = (typeof QUEUE_NAMES)[keyof typeof QUEUE_NAMES];
+
+export interface MediaValidationJobData {
+  mediaAssetId: string;
+  productId: string;
+  role: string;
+}
+
+export interface MediaCleanupJobData {
+  triggeredAt?: string;
+}
+
+export interface CatalogImportJobData {
+  importJobId: string;
+}
+
+export interface MediaValidationQueue {
+  add(name: string, data: MediaValidationJobData, opts?: JobsOptions): Promise<unknown>;
+  close(): Promise<void>;
+}
+
+export function createMediaValidationQueue(connection: Redis): MediaValidationQueue {
+  return new Queue<MediaValidationJobData>(QUEUE_NAMES.IMAGE_PROCESSING, {
+    connection,
+    defaultJobOptions: DEFAULT_JOB_OPTIONS,
+  });
+}
+
+export interface CatalogImportQueue {
+  add(name: string, data: CatalogImportJobData, opts?: JobsOptions): Promise<unknown>;
+  close(): Promise<void>;
+}
+
+export function createCatalogImportQueue(connection: Redis): CatalogImportQueue {
+  return new Queue<CatalogImportJobData>(QUEUE_NAMES.CATALOG_IMPORT, {
+    connection,
+    defaultJobOptions: DEFAULT_JOB_OPTIONS,
+  });
+}
 
 export const DEFAULT_JOB_OPTIONS: JobsOptions = {
   attempts: 5,
@@ -50,6 +93,8 @@ export function createWorkerRedisConnection(redisUrl: string): Redis {
 export function createRedisClient(redisUrl: string): Redis {
   return new Redis(redisUrl, {
     maxRetriesPerRequest: 2,
+    connectTimeout: 2000,
+    commandTimeout: 2000,
     enableReadyCheck: true,
     lazyConnect: true,
   });

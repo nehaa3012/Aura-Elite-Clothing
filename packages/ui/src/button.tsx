@@ -1,7 +1,7 @@
 import * as React from "react";
 import { cn } from "./cn.js";
 
-export type ButtonVariant = "primary" | "secondary" | "ghost";
+export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
 export type ButtonSize = "sm" | "md" | "lg";
 
 export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
@@ -16,6 +16,8 @@ const variantClasses: Record<ButtonVariant, string> = {
     "bg-transparent text-obsidian hover:bg-obsidian hover:text-pure-white border border-obsidian focus-visible:outline-obsidian",
   ghost:
     "bg-transparent text-obsidian hover:bg-ivory border border-transparent focus-visible:outline-obsidian",
+  danger:
+    "bg-danger text-pure-white hover:bg-red-900 border border-danger focus-visible:outline-danger",
 };
 
 const sizeClasses: Record<ButtonSize, string> = {
@@ -33,7 +35,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(function 
       ref={ref}
       type={type}
       className={cn(
-        "inline-flex items-center justify-center rounded-none font-medium transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:pointer-events-none disabled:opacity-50",
+        "inline-flex cursor-pointer items-center justify-center gap-2 rounded-none font-medium transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:pointer-events-none disabled:opacity-50",
         variantClasses[variant],
         sizeClasses[size],
         className,

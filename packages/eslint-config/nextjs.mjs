@@ -14,6 +14,8 @@ export const nextjsConfig = [
                 "@aura/db/*",
                 "@aura/queue",
                 "@aura/queue/*",
+                "@aura/storage",
+                "@aura/storage/*",
                 "@aura/api",
                 "@aura/worker",
                 "@prisma/*",

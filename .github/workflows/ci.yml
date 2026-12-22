@@ -54,12 +54,66 @@ jobs:
       - name: Check formatting
         run: pnpm format:check
 
-      - name: Apply migrations, check for schema drift & seed
+      - name: Apply migrations & check for schema drift
         run: |
           pnpm db:generate
           pnpm db:migrate:deploy
           pnpm --filter @aura/db db:check-drift
+
+      - name: Start MinIO & initialize buckets
+        run: |
+          docker run -d --name aura-ci-minio \
+            -p 9000:9000 \
+            -e MINIO_ROOT_USER=minioadmin \
+            -e MINIO_ROOT_PASSWORD=minioadmin \
+            cgr.dev/chainguard/minio:latest server /data
+          docker run --rm --network host \
+            --entrypoint /bin/sh \
+            cgr.dev/chainguard/minio-client:latest-dev -c '
+              set -e
+              ready=0
+              for i in $(seq 1 30); do
+                if mc alias set local http://127.0.0.1:9000 minioadmin minioadmin --api S3v4 && mc ready local; then
+                  ready=1
+                  break
+                fi
+                sleep 1
+              done
+              test "$ready" -eq 1
+              mc mb --ignore-existing local/aura-elite-media
+              mc mb --ignore-existing local/aura-elite-private
+              mc anonymous set download local/aura-elite-media
+            '
+
+      - name: Build @aura/db dependencies & seed database
+        env:
+          S3_ENDPOINT: http://127.0.0.1:9000
+          S3_REGION: us-east-1
+          S3_BUCKET: aura-elite-media
+          S3_PRIVATE_BUCKET: aura-elite-private
+          S3_ACCESS_KEY: minioadmin
+          S3_SECRET_KEY: minioadmin
+          S3_PUBLIC_BASE_URL: http://127.0.0.1:9000/aura-elite-media
+        run: |
+          pnpm exec turbo run build --filter=@aura/db...
           pnpm db:seed
+
+      - name: Prepare isolated API and worker test databases
+        run: |
+          pnpm --filter @aura/db exec node -e '
+            const { Client } = require("pg");
+            (async () => {
+              const admin = new Client({ connectionString: "postgresql://aura:aura_ci@localhost:5432/postgres" });
+              await admin.connect();
+              for (const db of ["aura_elite_api_test", "aura_elite_worker_test"]) {
+                const exists = await admin.query("SELECT 1 FROM pg_database WHERE datname = $1", [db]);
+                if (exists.rowCount === 0) await admin.query("CREATE DATABASE " + db);
+              }
+              await admin.end();
+            })();
+          '
+          DATABASE_URL=postgresql://aura:aura_ci@localhost:5432/aura_elite_api_test?schema=public pnpm db:migrate:deploy
+          DATABASE_URL=postgresql://aura:aura_ci@localhost:5432/aura_elite_worker_test?schema=public pnpm db:migrate:deploy
 
       - name: Lint
         run: pnpm lint

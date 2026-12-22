@@ -9,6 +9,7 @@
     "start": "node dist/index.js",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "lint": "eslint src",
+    "test": "vitest run",
     "clean": "rm -rf dist"
   },
   "dependencies": {
@@ -19,9 +20,14 @@
     "@aura/email-templates": "workspace:*",
     "@aura/logger": "workspace:*",
     "@aura/queue": "workspace:*",
+    "@aura/storage": "workspace:*",
     "@aura/utils": "workspace:*",
     "bullmq": "^6.0.0",
-    "dotenv": "^16.5.0"
+    "csv-parse": "^7.0.3",
+    "dotenv": "^16.5.0",
+    "file-type": "^22.4.0",
+    "nodemailer": "^10.6.8",
+    "sharp": "^0.35.6"
   },
   "devDependencies": {
     "@aura/eslint-config": "workspace:*",
@@ -29,6 +35,7 @@
     "@types/node": "^22.15.0",
     "eslint": "^9.26.0",
     "tsx": "^4.19.4",
-    "typescript": "^5.8.3"
+    "typescript": "^5.8.3",
+    "vitest": "4.1.12"
   }
 }

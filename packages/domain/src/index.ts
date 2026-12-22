@@ -83,3 +83,5 @@ export function allocateByLargestRemainder(
 
   return allocated.map((value) => (value === 0 ? 0 : value * sign));
 }
+
+export * from "./catalog.js";
