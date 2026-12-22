@@ -172,7 +172,11 @@ describe("admin staff management and audit log API", () => {
         .send({ status: "DISABLED" }),
     ]);
 
-    expect([r1.status, r2.status].sort()).toEqual([200, 409]);
+    // If the first disable commits and revokes the loser's session before the loser passes
+    // requireStaff, the loser receives 401; if both enter the transaction together, 409.
+    const sorted = [r1.status, r2.status].sort();
+    expect(sorted[0]).toBe(200);
+    expect([401, 409]).toContain(sorted[1]);
     expect(await ctx.prisma.staffUser.count({ where: { status: "ACTIVE" } })).toBe(1);
   });
 
