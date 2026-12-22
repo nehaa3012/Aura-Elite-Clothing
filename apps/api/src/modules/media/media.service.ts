@@ -19,13 +19,15 @@ import { generateUuidV7 } from "@aura/utils";
 import { AppError } from "../../errors/app-error.js";
 import { type AdminAuditContext, isPrismaUniqueViolation } from "../admin/admin-helpers.js";
 import { recordAudit } from "../audit/audit.service.js";
+import { lockProductRowTx } from "../products/products.repository.js";
+import { assertProductCompleteTx } from "../products/products.service.js";
 import type { StaffServiceDeps } from "../staff/staff-account.service.js";
 import {
-  attributeValueExistsTx,
   countProductMediaAttachmentsTx,
   createPendingMediaAsset,
   createProductMediaTx,
   deleteProductMediaTx,
+  findAttributeValueForColorScopeTx,
   findMediaAssetById,
   findProductMediaByIdForProductTx,
   findProductMediaByIdsForProductTx,
@@ -395,8 +397,18 @@ export async function updateMediaMetadata(
     }
 
     if (body.hookCalibration !== undefined) {
-      const existingMeta =
-        current.metadataJson !== null ? mediaAssetMetadataSchema.parse(current.metadataJson) : {};
+      let existingMeta: Record<string, unknown> = {};
+      if (current.metadataJson !== null) {
+        const parsed = mediaAssetMetadataSchema.safeParse(current.metadataJson);
+        if (parsed.success) {
+          existingMeta = parsed.data;
+        } else {
+          deps.logger.warn(
+            { mediaAssetId, issues: parsed.error.issues },
+            "Existing media metadataJson failed schema validation; replacing with sanitized metadata",
+          );
+        }
+      }
       const merged = mediaAssetMetadataSchema.parse({
         ...existingMeta,
         hookCalibration: body.hookCalibration,
@@ -473,11 +485,19 @@ export async function attachProductMedia(
       }
 
       if (body.colorAttributeValueId) {
-        if (!(await attributeValueExistsTx(tx, body.colorAttributeValueId))) {
+        const attrVal = await findAttributeValueForColorScopeTx(tx, body.colorAttributeValueId);
+        if (!attrVal) {
           throw new AppError({
             statusCode: 404,
             code: "NOT_FOUND",
             message: "Color attribute value not found.",
+          });
+        }
+        if (attrVal.attributeCode !== "color" && attrVal.displayType !== "SWATCH") {
+          throw new AppError({
+            statusCode: 400,
+            code: "VALIDATION_ERROR",
+            message: "colorAttributeValueId must belong to a color/swatch attribute.",
           });
         }
       }
@@ -673,6 +693,7 @@ export async function detachProductMedia(
   audit: AdminAuditContext,
 ): Promise<void> {
   await deps.prisma.$transaction(async (tx) => {
+    const lockedProduct = await lockProductRowTx(tx, productId);
     const existing = await findProductMediaByIdForProductTx(tx, productId, productMediaId);
     if (!existing) {
       throw new AppError({
@@ -683,6 +704,10 @@ export async function detachProductMedia(
     }
 
     await deleteProductMediaTx(tx, existing.id);
+
+    if (lockedProduct?.status === "ACTIVE") {
+      await assertProductCompleteTx(tx, productId);
+    }
 
     await recordAudit(tx, {
       actorStaffId: audit.actorStaffId,

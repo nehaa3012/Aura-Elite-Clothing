@@ -103,10 +103,35 @@ describe("admin route protection", () => {
       asResponse: true,
       body: { name: "Cust", email: "c@example.com", password: "StrongPassword123!" },
     });
-    const res = await request(app)
-      .get("/api/v1/admin/me")
-      .set("Cookie", cookiePair(cust.headers.getSetCookie()));
-    expect(res.status).toBe(401);
+    const custCookie = cookiePair(cust.headers.getSetCookie());
+    const checks = [
+      request(app).get("/api/v1/admin/me").set("Cookie", custCookie),
+      request(app).get("/api/v1/admin/products").set("Cookie", custCookie),
+      request(app)
+        .post("/api/v1/admin/media/presign")
+        .set("Origin", ADMIN_ORIGIN)
+        .set("Cookie", custCookie)
+        .send({}),
+      request(app)
+        .post("/api/v1/admin/inventory/adjustments")
+        .set("Origin", ADMIN_ORIGIN)
+        .set("Cookie", custCookie)
+        .send({}),
+      request(app)
+        .post("/api/v1/admin/products/import-csv/presign")
+        .set("Origin", ADMIN_ORIGIN)
+        .set("Cookie", custCookie)
+        .send({}),
+      request(app)
+        .post("/api/v1/admin/products/import-csv")
+        .set("Origin", ADMIN_ORIGIN)
+        .set("Cookie", custCookie)
+        .send({}),
+    ];
+    const results = await Promise.all(checks);
+    for (const res of results) {
+      expect(res.status).toBe(401);
+    }
   });
 
   it("allows active MFA-verified admin, blocks immediately on disable, and enforces origin on POST", async () => {

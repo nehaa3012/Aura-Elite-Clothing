@@ -278,6 +278,14 @@ export const createAttributeBodySchema = z.strictObject({
 
 export type CreateAttributeBody = z.infer<typeof createAttributeBodySchema>;
 
+export const updateAttributeBodySchema = createAttributeBodySchema
+  .partial()
+  .refine((data) => Object.keys(data).length > 0, {
+    message: "At least one field must be provided.",
+  });
+
+export type UpdateAttributeBody = z.infer<typeof updateAttributeBodySchema>;
+
 export const createAttributeValueBodySchema = z.strictObject({
   code: z
     .string()
@@ -695,7 +703,7 @@ export const publicProductsQuerySchema = z
     inStock: booleanQuerySchema.optional(),
     discount: booleanQuerySchema.optional(),
     sort: productSortSchema.default("newest"),
-    page: z.coerce.number().int().min(1).default(1),
+    page: z.coerce.number().int().min(1).max(1000).default(1),
     limit: z.coerce.number().int().min(1).max(50).default(24),
   })
   .refine(
@@ -849,7 +857,7 @@ export const searchQuerySchema = z
     maxPrice: z.coerce.number().int().nonnegative().optional(),
     inStock: booleanQuerySchema.optional(),
     sort: productSortSchema.default("newest"),
-    page: z.coerce.number().int().min(1).default(1),
+    page: z.coerce.number().int().min(1).max(1000).default(1),
     limit: z.coerce.number().int().min(1).max(50).default(24),
   })
   .refine(
@@ -952,6 +960,29 @@ function isSafeStorageKey(value: string): boolean {
     .split("/")
     .every((segment) => segment.length > 0 && segment !== "." && segment !== "..");
 }
+
+export const CSV_IMPORT_MAX_BYTES = 5 * 1024 * 1024;
+export const CSV_IMPORT_ALLOWED_MIME_TYPES = ["text/csv"] as const;
+
+export const presignCsvImportBodySchema = z.strictObject({
+  originalFilename: z.string().trim().min(1).max(255),
+  contentType: z.enum(CSV_IMPORT_ALLOWED_MIME_TYPES).default("text/csv"),
+  sizeBytes: z.number().int().min(1).max(CSV_IMPORT_MAX_BYTES),
+});
+
+export type PresignCsvImportBody = z.infer<typeof presignCsvImportBodySchema>;
+
+export const presignCsvImportResponseSchema = z.strictObject({
+  storageKey: z.string().min(1).max(500),
+  uploadUrl: httpUrlSchema,
+  method: z.literal("PUT"),
+  headers: z.strictObject({
+    "Content-Type": z.string().min(1),
+  }),
+  expiresInSeconds: z.number().int().positive().max(300),
+});
+
+export type PresignCsvImportResponse = z.infer<typeof presignCsvImportResponseSchema>;
 
 export const createCsvImportBodySchema = z.strictObject({
   storageKey: z.string().min(1).max(500).refine(isSafeStorageKey, {

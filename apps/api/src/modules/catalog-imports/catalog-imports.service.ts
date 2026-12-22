@@ -2,8 +2,15 @@ import { once } from "node:events";
 import { finished } from "node:stream/promises";
 import type { Response } from "express";
 import { stringify } from "csv-stringify";
-import type { CreateCsvImportBody, ExportCsvQuery, ImportJobDto } from "@aura/contracts";
+import type {
+  CreateCsvImportBody,
+  ExportCsvQuery,
+  ImportJobDto,
+  PresignCsvImportBody,
+  PresignCsvImportResponse,
+} from "@aura/contracts";
 import type { CatalogImportQueue } from "@aura/queue";
+import type { StorageProvider } from "@aura/storage";
 import { escapeCsvCell, generateUuidV7 } from "@aura/utils";
 import { AppError } from "../../errors/app-error.js";
 import type { AdminAuditContext } from "../admin/admin-helpers.js";
@@ -20,6 +27,8 @@ import {
 } from "./catalog-imports.repository.js";
 
 export const PENDING_CSV_UPLOAD_PREFIX = "uploads/pending/";
+const PENDING_CSV_IMPORT_PREFIX = "uploads/pending/imports/";
+const CSV_PRESIGN_EXPIRES_IN_SECONDS = 300;
 const EXPORT_CSV_FILENAME = "aura-catalog-export.csv";
 
 export const EXPORT_CSV_COLUMNS: ReadonlyArray<keyof ExportCsvProductRow> = [
@@ -57,6 +66,59 @@ function requireCatalogImportQueue(deps: CatalogImportServiceDeps): CatalogImpor
     });
   }
   return deps.catalogImportQueue;
+}
+
+function requireStorage(deps: CatalogImportServiceDeps): StorageProvider {
+  if (!deps.storage) {
+    throw new AppError({
+      statusCode: 503,
+      code: "PROVIDER_UNAVAILABLE",
+      message: "Object storage provider is not configured.",
+    });
+  }
+  return deps.storage;
+}
+
+export async function presignCsvImport(
+  deps: CatalogImportServiceDeps,
+  body: PresignCsvImportBody,
+  audit: AdminAuditContext,
+): Promise<PresignCsvImportResponse> {
+  const storage = requireStorage(deps);
+  const storageKey = `${PENDING_CSV_IMPORT_PREFIX}${generateUuidV7()}.csv`;
+
+  const presigned = await storage.createPresignedPut({
+    bucket: deps.env.S3_PRIVATE_BUCKET,
+    key: storageKey,
+    contentType: body.contentType,
+    contentLength: body.sizeBytes,
+    expiresInSeconds: CSV_PRESIGN_EXPIRES_IN_SECONDS,
+  });
+
+  await deps.prisma.$transaction(async (tx) => {
+    await recordAudit(tx, {
+      actorStaffId: audit.actorStaffId,
+      action: "catalog_import.presigned",
+      entityType: "import_upload",
+      entityId: null,
+      after: {
+        storageKey,
+        originalFilename: body.originalFilename,
+        contentType: body.contentType,
+        sizeBytes: body.sizeBytes,
+      },
+      ipHash: audit.ipHash,
+      requestId: audit.requestId,
+    });
+  });
+
+  return {
+    storageKey,
+    uploadUrl: presigned.url,
+    method: "PUT",
+    headers: { "Content-Type": body.contentType },
+    expiresInSeconds: CSV_PRESIGN_EXPIRES_IN_SECONDS,
+  };
 }
 
 export async function createCsvImportJob(

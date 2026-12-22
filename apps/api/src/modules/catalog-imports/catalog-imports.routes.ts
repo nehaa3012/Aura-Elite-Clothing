@@ -11,6 +11,7 @@ export function createCatalogImportsRouter(deps: CatalogImportServiceDeps): Rout
   const router = Router();
   const controller = createCatalogImportsController(deps);
 
+  router.post("/import-csv/presign", requireRecentMfa(), controller.presignImport);
   router.post("/import-csv", requireRecentMfa(), controller.importCsv);
   router.get("/import-csv/:id", controller.getImportJob);
   router.get("/export-csv", controller.exportCsv);

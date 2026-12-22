@@ -372,6 +372,10 @@ export async function updateProduct(
         await updateProductTx(tx, id, data);
       }
 
+      if (existing.status === "ACTIVE") {
+        await assertProductCompleteTx(tx, id);
+      }
+
       const reloaded = await findProductDetailById(tx, id);
       if (!reloaded) {
         throw new Error("Updated product could not be reloaded");
@@ -636,14 +640,18 @@ export async function updateVariant(
 ): Promise<AdminVariantDto> {
   try {
     return await deps.prisma.$transaction(async (tx) => {
-      const existing = await findVariantByIdTx(tx, variantId);
-      if (!existing) {
+      const initial = await findVariantByIdTx(tx, variantId);
+      if (!initial) {
         throw new AppError({
           statusCode: 404,
           code: "NOT_FOUND",
           message: "Variant not found.",
         });
       }
+
+      // Lock the parent product row so concurrent variant price/active updates serialize cleanly.
+      const lockedProduct = await lockProductRowTx(tx, initial.productId);
+      const existing = (await findVariantByIdTx(tx, variantId)) ?? initial;
 
       const effectiveMrp = body.mrpPaise ?? toSafeInteger(existing.mrpPaise, "mrpPaise");
       const effectiveSelling =
@@ -675,6 +683,11 @@ export async function updateVariant(
       if (body.sortOrder !== undefined) data.sortOrder = body.sortOrder;
 
       const updated = await updateVariantTx(tx, variantId, data);
+
+      if (lockedProduct?.status === "ACTIVE" && body.isActive === false) {
+        await assertProductCompleteTx(tx, existing.productId);
+      }
+
       const beforeDto = toAdminVariantDto(existing);
       const afterDto = toAdminVariantDto(updated);
 
@@ -703,6 +716,48 @@ export async function updateVariant(
   }
 }
 
+export async function assertProductCompleteTx(tx: Prisma.TransactionClient, id: string) {
+  const product = await findProductForPublishTx(tx, id);
+  if (!product) {
+    throw new AppError({
+      statusCode: 404,
+      code: "NOT_FOUND",
+      message: "Product not found.",
+    });
+  }
+
+  const check = checkPublishCompleteness({
+    hsnCode: product.hsnCode,
+    countryOfOrigin: product.countryOfOrigin,
+    genericName: product.genericName,
+    manufacturerDetails: product.manufacturerDetails,
+    netQuantity: product.netQuantity,
+    categoryCount: product.categories.length,
+    variants: product.variants.map((v) => ({
+      isActive: v.isActive,
+      sku: v.sku,
+      mrpPaise: toSafeInteger(v.mrpPaise, "mrpPaise"),
+      sellingPricePaise: toSafeInteger(v.sellingPricePaise, "sellingPricePaise"),
+    })),
+    media: product.media.map((m) => ({
+      role: m.role,
+      assetType: m.mediaAsset.assetType,
+      validationStatus: m.mediaAsset.validationStatus,
+    })),
+  });
+
+  if (!check.ok) {
+    throw new AppError({
+      statusCode: 422,
+      code: "PUBLISH_INCOMPLETE",
+      message: "Product is missing required fields for publishing.",
+      details: { missing: [...check.missing] },
+    });
+  }
+
+  return product;
+}
+
 export async function publishProduct(
   deps: StaffServiceDeps,
   id: string,
@@ -726,43 +781,7 @@ export async function publishProduct(
       });
     }
 
-    const product = await findProductForPublishTx(tx, id);
-    if (!product) {
-      throw new AppError({
-        statusCode: 404,
-        code: "NOT_FOUND",
-        message: "Product not found.",
-      });
-    }
-
-    const check = checkPublishCompleteness({
-      hsnCode: product.hsnCode,
-      countryOfOrigin: product.countryOfOrigin,
-      genericName: product.genericName,
-      manufacturerDetails: product.manufacturerDetails,
-      netQuantity: product.netQuantity,
-      categoryCount: product.categories.length,
-      variants: product.variants.map((v) => ({
-        isActive: v.isActive,
-        sku: v.sku,
-        mrpPaise: toSafeInteger(v.mrpPaise, "mrpPaise"),
-        sellingPricePaise: toSafeInteger(v.sellingPricePaise, "sellingPricePaise"),
-      })),
-      media: product.media.map((m) => ({
-        role: m.role,
-        assetType: m.mediaAsset.assetType,
-        validationStatus: m.mediaAsset.validationStatus,
-      })),
-    });
-
-    if (!check.ok) {
-      throw new AppError({
-        statusCode: 422,
-        code: "PUBLISH_INCOMPLETE",
-        message: "Product is missing required fields for publishing.",
-        details: { missing: [...check.missing] },
-      });
-    }
+    const product = await assertProductCompleteTx(tx, id);
 
     const publishedAt = product.publishedAt ?? new Date();
     await updateProductTx(tx, id, { status: "ACTIVE", publishedAt });

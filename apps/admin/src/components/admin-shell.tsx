@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useState, type ComponentType, type ReactNode } from "react";
+import { useEffect, useState, type ComponentType, type ReactNode } from "react";
 import { Badge, Button, cn } from "@aura/ui";
 import { adminAuthClient } from "@/lib/auth-client";
 import { StaffGuard, useCurrentStaff } from "./staff-guard";
@@ -163,6 +163,17 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
 function AdminShellInner({ children }: { children: ReactNode }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setMobileMenuOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [mobileMenuOpen]);
+
   return (
     <div className="min-h-screen bg-ivory lg:flex">
       {/* Desktop sidebar */}
@@ -199,7 +210,12 @@ function AdminShellInner({ children }: { children: ReactNode }) {
             }
           }}
         >
-          <div className="h-full w-64 border-r border-hairline bg-pure-white">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Admin navigation menu"
+            className="h-full w-64 border-r border-hairline bg-pure-white"
+          >
             <SidebarContent onNavigate={() => setMobileMenuOpen(false)} />
           </div>
         </div>

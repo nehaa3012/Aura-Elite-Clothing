@@ -941,8 +941,141 @@ describe("admin catalog CRUD, variant generator, and publish gate API", () => {
       returnWindowDays: 14,
       genericName: "Men's Linen Shirt",
       netQuantity: "1 N",
+      hsnCode: "6205",
       categoryIds: [cat.id],
       primaryCategoryId: cat.id,
     });
+  });
+
+  it("prevents mutating an ACTIVE product into an incomplete state via updateProduct or updateVariant", async () => {
+    const admin = await createActiveAdmin(ctx, adminDeps, app, {
+      email: "active-guard@aura.local",
+    });
+    const cat = await ctx.prisma.category.create({
+      data: { id: generateUuidV7(), name: "Guard Outerwear", slug: "guard-outerwear" },
+    });
+    await ctx.prisma.warehouse.create({
+      data: {
+        id: generateUuidV7(),
+        code: "BLR-GUARD",
+        name: "Bengaluru Guard",
+        stateCode: "KA",
+        postalCode: "560001",
+        addressJson: { line1: "MG Road", city: "Bengaluru" },
+        isDefault: true,
+        isActive: true,
+      },
+    });
+    const createRes = await request(app)
+      .post("/api/v1/admin/products")
+      .set("Origin", ADMIN_ORIGIN)
+      .set("Cookie", admin.cookie)
+      .send({
+        title: "Guard Overcoat",
+        baseMrpPaise: 1200000,
+        baseSellingPricePaise: 1000000,
+        hsnCode: "62019000",
+        countryOfOrigin: "IN",
+        genericName: "Overcoat",
+        manufacturerDetails: "Aura Elite Atelier Pvt Ltd",
+        netQuantity: "1 N",
+        categoryIds: [cat.id],
+      });
+    expect(createRes.status).toBe(201);
+    const product = createRes.body as { id: string };
+
+    const attr = await ctx.prisma.attribute.create({
+      data: {
+        id: generateUuidV7(),
+        code: "size",
+        name: "Size",
+        displayType: "SIZE_BUTTON",
+        isVariantAxis: true,
+      },
+    });
+    const val = await ctx.prisma.attributeValue.create({
+      data: { id: generateUuidV7(), attributeId: attr.id, code: "m", label: "M" },
+    });
+    const genRes = await request(app)
+      .post(`/api/v1/admin/products/${product.id}/variants/generate`)
+      .set("Origin", ADMIN_ORIGIN)
+      .set("Cookie", admin.cookie)
+      .send({
+        combinations: [
+          {
+            sku: "GUARD-M",
+            titleSuffix: "M",
+            mrpPaise: 1200000,
+            sellingPricePaise: 1000000,
+            weightGrams: 650,
+            attributeValues: [{ attributeId: attr.id, attributeValueId: val.id }],
+          },
+        ],
+      });
+    expect(genRes.status).toBe(201);
+    const variantId = (genRes.body.items as Array<{ id: string }>)[0]!.id;
+
+    const mediaAsset = await ctx.prisma.mediaAsset.create({
+      data: {
+        id: generateUuidV7(),
+        storageKey: `media/${product.id}/GALLERY_PRIMARY/abc123def456.jpg`,
+        cdnUrl: `http://localhost:9000/aura-elite-media/media/${product.id}/GALLERY_PRIMARY/abc123def456.jpg`,
+        assetType: "IMAGE",
+        mimeType: "image/jpeg",
+        sizeBytes: 1000n,
+        validationStatus: "READY",
+      },
+    });
+    await ctx.prisma.productMedia.create({
+      data: {
+        id: generateUuidV7(),
+        productId: product.id,
+        mediaAssetId: mediaAsset.id,
+        role: "GALLERY_PRIMARY",
+        isPrimary: true,
+        sortOrder: 0,
+      },
+    });
+
+    const pubRes = await request(app)
+      .post(`/api/v1/admin/products/${product.id}/publish`)
+      .set("Origin", ADMIN_ORIGIN)
+      .set("Cookie", admin.cookie);
+    expect(pubRes.status).toBe(200);
+
+    // Clearing hsnCode on ACTIVE product must fail with 422 PUBLISH_INCOMPLETE
+    const clearHsn = await request(app)
+      .patch(`/api/v1/admin/products/${product.id}`)
+      .set("Origin", ADMIN_ORIGIN)
+      .set("Cookie", admin.cookie)
+      .send({ hsnCode: null });
+    expect(clearHsn.status).toBe(422);
+    expect(clearHsn.body.error.code).toBe("PUBLISH_INCOMPLETE");
+
+    // Clearing categories on ACTIVE product must fail with 422 PUBLISH_INCOMPLETE
+    const clearCats = await request(app)
+      .patch(`/api/v1/admin/products/${product.id}`)
+      .set("Origin", ADMIN_ORIGIN)
+      .set("Cookie", admin.cookie)
+      .send({ categoryIds: [] });
+    expect(clearCats.status).toBe(422);
+    expect(clearCats.body.error.code).toBe("PUBLISH_INCOMPLETE");
+
+    // Deactivating the sole active variant on ACTIVE product must fail with 422 PUBLISH_INCOMPLETE
+    const deactivateLast = await request(app)
+      .patch(`/api/v1/admin/variants/${variantId}`)
+      .set("Origin", ADMIN_ORIGIN)
+      .set("Cookie", admin.cookie)
+      .send({ isActive: false });
+    expect(deactivateLast.status).toBe(422);
+    expect(deactivateLast.body.error.code).toBe("PUBLISH_INCOMPLETE");
+
+    // Confirm rolled-back DB state remains intact
+    const reloaded = await ctx.prisma.product.findUniqueOrThrow({ where: { id: product.id } });
+    expect(reloaded.hsnCode).toBe("62019000");
+    const reloadedVar = await ctx.prisma.productVariant.findUniqueOrThrow({
+      where: { id: variantId },
+    });
+    expect(reloadedVar.isActive).toBe(true);
   });
 });

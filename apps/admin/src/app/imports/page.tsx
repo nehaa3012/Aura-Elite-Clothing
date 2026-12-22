@@ -1,8 +1,13 @@
 "use client";
 
-import { Download, Play, Search } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
-import type { CategoryDto, ImportJobDto, ProductStatus } from "@aura/contracts";
+import { Download, Play, Search, Upload } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import {
+  CSV_IMPORT_MAX_BYTES,
+  type CategoryDto,
+  type ImportJobDto,
+  type ProductStatus,
+} from "@aura/contracts";
 import {
   Button,
   FormMessage,
@@ -28,6 +33,9 @@ function isTerminal(status: ImportJobDto["status"]): boolean {
 
 function ImportsContent() {
   const stepUp = useStepUp();
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [uploadingFile, setUploadingFile] = useState(false);
   const [storageKey, setStorageKey] = useState("");
   const [originalFilename, setOriginalFilename] = useState("");
   const [starting, setStarting] = useState(false);
@@ -56,18 +64,104 @@ function ImportsContent() {
     };
   }, []);
 
-  // Poll non-terminal import job every 2s
+  const activeJobId = activeJob?.id ?? null;
+  const activeJobStatus = activeJob?.status ?? null;
+
+  // Poll non-terminal import job sequentially with cancellation & error surfacing
   useEffect(() => {
-    if (!activeJob || isTerminal(activeJob.status)) return;
-    const jobId = activeJob.id;
-    const timer = window.setInterval(() => {
-      adminApi
-        .getCsvImportJob(jobId)
-        .then((updated) => setActiveJob(updated))
-        .catch(() => {});
+    if (!activeJobId || !activeJobStatus || isTerminal(activeJobStatus)) return;
+    let cancelled = false;
+    let consecutiveFailures = 0;
+    let timerId: number | undefined;
+
+    const poll = async () => {
+      if (cancelled) return;
+      try {
+        const updated = await adminApi.getCsvImportJob(activeJobId);
+        if (cancelled) return;
+        consecutiveFailures = 0;
+        setActiveJob(updated);
+        if (!isTerminal(updated.status)) {
+          timerId = window.setTimeout(() => {
+            void poll();
+          }, 2000);
+        }
+      } catch (err) {
+        if (cancelled) return;
+        consecutiveFailures += 1;
+        if (consecutiveFailures >= 3) {
+          setImportError(`Stopped polling job status: ${getErrorMessage(err)}`);
+          return;
+        }
+        timerId = window.setTimeout(() => {
+          void poll();
+        }, 2000);
+      }
+    };
+
+    timerId = window.setTimeout(() => {
+      void poll();
     }, 2000);
-    return () => window.clearInterval(timer);
-  }, [activeJob]);
+
+    return () => {
+      cancelled = true;
+      if (timerId !== undefined) window.clearTimeout(timerId);
+    };
+  }, [activeJobId, activeJobStatus]);
+
+  async function handleUploadAndImport(event: FormEvent) {
+    event.preventDefault();
+    setImportError(null);
+    if (!selectedFile) {
+      setImportError("Choose a CSV file to upload.");
+      return;
+    }
+    if (selectedFile.size === 0) {
+      setImportError("Selected CSV file is empty (0 bytes).");
+      return;
+    }
+    if (selectedFile.size > CSV_IMPORT_MAX_BYTES) {
+      setImportError("CSV file exceeds the 5 MB maximum upload limit.");
+      return;
+    }
+
+    setUploadingFile(true);
+    try {
+      const presigned = await stepUp.run(() =>
+        adminApi.presignCsvImport({
+          originalFilename: selectedFile.name,
+          contentType: "text/csv",
+          sizeBytes: selectedFile.size,
+        }),
+      );
+
+      const putResponse = await fetch(presigned.uploadUrl, {
+        method: presigned.method,
+        headers: {
+          "Content-Type": presigned.headers["Content-Type"],
+        },
+        body: selectedFile,
+      });
+      if (!putResponse.ok) {
+        throw new Error(`CSV upload failed (${putResponse.status}). Check MinIO/S3 CORS.`);
+      }
+
+      const created = await stepUp.run(() =>
+        adminApi.createCsvImport({
+          storageKey: presigned.storageKey,
+          originalFilename: selectedFile.name,
+        }),
+      );
+      setSelectedFile(null);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+      setActiveJob(created);
+      setLookupId(created.id);
+    } catch (err) {
+      setImportError(getErrorMessage(err));
+    } finally {
+      setUploadingFile(false);
+    }
+  }
 
   async function handleStartImport(event: FormEvent) {
     event.preventDefault();
@@ -134,16 +228,9 @@ function ImportsContent() {
             Start Bulk Import Job
           </h2>
           <p className="mt-1.5 text-xs leading-relaxed text-neutral-gray">
-            Provide the private-bucket object key of a pre-uploaded CSV file (under{" "}
-            <code className="bg-ivory px-1 font-mono text-obsidian">uploads/pending/</code>).
-            Requires recent MFA step-up verification.
+            Upload a CSV file directly to private quarantine (max 5 MB) and enqueue async
+            processing. Requires recent MFA step-up verification.
           </p>
-          <FormMessage tone="info" className="mt-4 text-xs">
-            Direct browser CSV upload presigning (
-            <code className="font-mono">POST /admin/products/import-csv/presign</code>) is not yet
-            exposed by the API contract; upload the CSV to the private bucket first and paste its
-            relative <code className="font-mono">storageKey</code> below.
-          </FormMessage>
 
           {importError ? (
             <FormMessage tone="error" className="mt-4">
@@ -151,25 +238,54 @@ function ImportsContent() {
             </FormMessage>
           ) : null}
 
-          <form onSubmit={handleStartImport} className="mt-5 space-y-4">
-            <TextField
-              label="Private Storage Key"
-              required
-              placeholder="uploads/pending/2026-catalog.csv"
-              value={storageKey}
-              onChange={(e) => setStorageKey(e.target.value)}
-            />
-            <TextField
-              label="Original Filename (Optional)"
-              placeholder="autumn-collection.csv"
-              value={originalFilename}
-              onChange={(e) => setOriginalFilename(e.target.value)}
-            />
-            <Button type="submit" size="sm" disabled={starting}>
-              <Play className="h-3.5 w-3.5" />
-              {starting ? "Enqueueing…" : "Enqueue Import Job"}
+          <form onSubmit={handleUploadAndImport} className="mt-5 space-y-4">
+            <div className="border border-dashed border-hairline bg-ivory/60 p-4">
+              <input
+                ref={fileInputRef}
+                type="file"
+                aria-label="Choose CSV file to import"
+                accept=".csv,text/csv"
+                onChange={(e) => {
+                  setImportError(null);
+                  setSelectedFile(e.target.files?.[0] ?? null);
+                }}
+                className="block w-full text-xs text-obsidian file:mr-3 file:cursor-pointer file:border file:border-obsidian file:bg-pure-white file:px-3 file:py-1.5 file:text-xs file:font-medium file:tracking-[0.08em] file:uppercase hover:file:bg-obsidian hover:file:text-pure-white"
+              />
+              <p className="mt-1.5 text-[11px] text-neutral-gray">
+                Allowed: text/csv • Max 5 MB
+                {selectedFile ? ` • Selected: ${selectedFile.name}` : ""}
+              </p>
+            </div>
+            <Button type="submit" size="sm" disabled={uploadingFile || !selectedFile}>
+              <Upload className="h-3.5 w-3.5" />
+              {uploadingFile ? "Uploading & Enqueueing…" : "Upload CSV & Start Import"}
             </Button>
           </form>
+
+          <details className="mt-6 border-t border-hairline pt-4">
+            <summary className="cursor-pointer text-xs font-medium tracking-[0.06em] text-neutral-gray uppercase hover:text-obsidian">
+              Advanced: Import from existing storageKey
+            </summary>
+            <form onSubmit={handleStartImport} className="mt-4 space-y-4">
+              <TextField
+                label="Private Storage Key"
+                required
+                placeholder="uploads/pending/2026-catalog.csv"
+                value={storageKey}
+                onChange={(e) => setStorageKey(e.target.value)}
+              />
+              <TextField
+                label="Original Filename (Optional)"
+                placeholder="autumn-collection.csv"
+                value={originalFilename}
+                onChange={(e) => setOriginalFilename(e.target.value)}
+              />
+              <Button type="submit" variant="secondary" size="sm" disabled={starting}>
+                <Play className="h-3.5 w-3.5" />
+                {starting ? "Enqueueing…" : "Enqueue Import Job"}
+              </Button>
+            </form>
+          </details>
         </section>
 
         <section className="space-y-6">

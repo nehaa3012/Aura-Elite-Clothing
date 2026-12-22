@@ -441,4 +441,23 @@ describe("admin authoritative inventory ledger API", () => {
       .set("Cookie", admin.cookie);
     expect(movMissing.status).toBe(404);
   });
+
+  it("rejects stock adjustments that would overflow PostgreSQL INT4", async () => {
+    const admin = await createActiveAdmin(ctx, adminDeps, app, { email: "overflow@aura.in" });
+    const { warehouseId, variantId } = await seedWarehouseAndVariant({ onHandSellable: 10 });
+
+    const res = await request(app)
+      .post("/api/v1/admin/inventory/adjustments")
+      .set("Origin", ADMIN_ORIGIN)
+      .set("Cookie", admin.cookie)
+      .send({
+        warehouseId,
+        variantId,
+        delta: 2_147_483_640,
+        bucket: "SELLABLE",
+        reasonCode: "RESTOCK",
+      });
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe("VALIDATION_ERROR");
+  });
 });

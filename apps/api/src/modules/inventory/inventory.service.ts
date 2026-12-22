@@ -81,9 +81,17 @@ export async function adjustStock(
       });
     }
 
+    const MAX_INT4 = 2_147_483_647;
     const updateData: { onHandSellable?: number; damaged?: number } = {};
     if (body.bucket === "SELLABLE") {
       const nextOnHand = level.onHandSellable + body.delta;
+      if (nextOnHand > MAX_INT4) {
+        throw new AppError({
+          statusCode: 400,
+          code: "VALIDATION_ERROR",
+          message: `Sellable stock cannot exceed ${MAX_INT4}.`,
+        });
+      }
       if (nextOnHand < 0 || nextOnHand < level.reserved) {
         throw new AppError({
           statusCode: 409,
@@ -103,6 +111,13 @@ export async function adjustStock(
       updateData.onHandSellable = nextOnHand;
     } else {
       const nextDamaged = level.damaged + body.delta;
+      if (nextDamaged > MAX_INT4) {
+        throw new AppError({
+          statusCode: 400,
+          code: "VALIDATION_ERROR",
+          message: `Damaged stock cannot exceed ${MAX_INT4}.`,
+        });
+      }
       if (nextDamaged < 0) {
         throw new AppError({
           statusCode: 409,

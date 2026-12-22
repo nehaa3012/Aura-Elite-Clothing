@@ -26,6 +26,8 @@ import {
   generateVariantsBodySchema,
   generateVariantsResponseSchema,
   importJobDtoSchema,
+  presignCsvImportBodySchema,
+  presignCsvImportResponseSchema,
   publicCategoryDetailSchema,
   publicCollectionDtoSchema,
   publicCollectionsListResponseSchema,
@@ -42,6 +44,7 @@ import {
   sizeGuidesListResponseSchema,
   slugParamsSchema,
   unpublishProductResponseSchema,
+  updateAttributeBodySchema,
   updateCategoryBodySchema,
   updateCollectionBodySchema,
   updateProductBodySchema,
@@ -512,6 +515,24 @@ export function createOpenApiDocument(): ReturnType<OpenApiGeneratorV31["generat
   });
 
   registry.registerPath({
+    method: "patch",
+    path: "/admin/attributes/{id}",
+    request: {
+      params: entityIdParamsSchema,
+      body: { content: { "application/json": { schema: updateAttributeBodySchema } } },
+    },
+    responses: {
+      200: {
+        description: "Attribute updated",
+        content: { "application/json": { schema: attributeDtoSchema } },
+      },
+      400: { description: "Validation error", content: errorContent },
+      404: { description: "Attribute not found", content: errorContent },
+      409: { description: "Duplicate attribute code", content: errorContent },
+    },
+  });
+
+  registry.registerPath({
     method: "post",
     path: "/admin/attributes/{id}/values",
     request: {
@@ -878,6 +899,23 @@ export function createOpenApiDocument(): ReturnType<OpenApiGeneratorV31["generat
         content: { "application/json": { schema: inventoryMovementsPageSchema } },
       },
       404: { description: "Inventory level not found", content: errorContent },
+    },
+  });
+
+  registry.registerPath({
+    method: "post",
+    path: "/admin/products/import-csv/presign",
+    request: {
+      body: { content: { "application/json": { schema: presignCsvImportBodySchema } } },
+    },
+    responses: {
+      201: {
+        description: "Presigned PUT URL for uploading a CSV file into private quarantine",
+        content: { "application/json": { schema: presignCsvImportResponseSchema } },
+      },
+      400: { description: "Validation error", content: errorContent },
+      401: { description: "Unauthenticated or step-up MFA required", content: errorContent },
+      503: { description: "Storage provider unavailable", content: errorContent },
     },
   });
 

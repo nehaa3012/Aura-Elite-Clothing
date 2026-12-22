@@ -150,7 +150,7 @@ export function ProductEditorClient({ productId }: { productId: string }) {
 
           <TabPanel id="details" activeId={activeTab}>
             <DetailsTab
-              key={product.updatedAt}
+              key={product.id}
               product={product}
               categories={categories}
               collections={collections}

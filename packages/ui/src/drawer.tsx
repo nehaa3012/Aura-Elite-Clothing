@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { cn } from "./cn.js";
+import { useDialogAccessibility } from "./dialog-focus.js";
 
 export type DrawerSize = "sm" | "md" | "lg";
 
@@ -34,22 +35,9 @@ export function Drawer({
 }: DrawerProps) {
   const titleId = React.useId();
   const descriptionId = React.useId();
+  const dialogRef = React.useRef<HTMLDivElement | null>(null);
 
-  React.useEffect(() => {
-    if (!open) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        onClose();
-      }
-    };
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    window.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      window.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [open, onClose]);
+  useDialogAccessibility(open, onClose, dialogRef);
 
   if (!open) return null;
 
@@ -63,12 +51,14 @@ export function Drawer({
       }}
     >
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={description ? descriptionId : undefined}
         className={cn(
-          "flex h-full w-full flex-col border-l border-hairline bg-pure-white",
+          "flex h-full w-full flex-col border-l border-hairline bg-pure-white focus:outline-none",
           sizeClasses[size],
           className,
         )}

@@ -528,21 +528,13 @@ function toPublicProductCard(row: PublicProductCardRow): PublicProductCard {
 function resolveProductDetailMedia(
   mediaRows: readonly PublicMediaRow[],
   colorValueIds: readonly string[],
+  variantScopes: ReadonlyArray<{ variantId: string; colorAttributeValueId: string | null }>,
 ): PublicMediaItem[] {
   const { domainRows, posterUrls } = buildMediaResolverInputs(mediaRows);
   const byProductMediaId = new Map<string, PublicMediaItem>();
 
-  const defaultBundle = resolveColorScopedMedia(domainRows);
-  for (const item of defaultBundle.items) {
-    const dto = toPublicMediaItem(item, posterUrls);
-    if (dto) {
-      byProductMediaId.set(dto.id, dto);
-    }
-  }
-
-  for (const colorAttributeValueId of colorValueIds) {
-    const colorBundle = resolveColorScopedMedia(domainRows, { colorAttributeValueId });
-    for (const item of colorBundle.items) {
+  const collectBundle = (bundle: ReturnType<typeof resolveColorScopedMedia>): void => {
+    for (const item of bundle.items) {
       if (!byProductMediaId.has(item.id)) {
         const dto = toPublicMediaItem(item, posterUrls);
         if (dto) {
@@ -550,6 +542,23 @@ function resolveProductDetailMedia(
         }
       }
     }
+  };
+
+  collectBundle(resolveColorScopedMedia(domainRows));
+
+  for (const colorAttributeValueId of colorValueIds) {
+    collectBundle(resolveColorScopedMedia(domainRows, { colorAttributeValueId }));
+  }
+
+  for (const scope of variantScopes) {
+    collectBundle(
+      resolveColorScopedMedia(domainRows, {
+        variantId: scope.variantId,
+        ...(scope.colorAttributeValueId
+          ? { colorAttributeValueId: scope.colorAttributeValueId }
+          : {}),
+      }),
+    );
   }
 
   return [...byProductMediaId.values()].sort((a, b) => {
@@ -568,16 +577,22 @@ function toPublicProductDetail(row: PublicProductDetailRow, now: Date): PublicPr
   const baseSellingPricePaise = toSafeInteger(row.baseSellingPricePaise, "baseSellingPricePaise");
 
   const colorValueIds = new Set<string>();
+  const variantScopes: Array<{ variantId: string; colorAttributeValueId: string | null }> = [];
   const variants: PublicProductVariant[] = row.variants.map((variant) => {
     const mrpPaise = toSafeInteger(variant.mrpPaise, "mrpPaise");
     const sellingPricePaise = toSafeInteger(variant.sellingPricePaise, "sellingPricePaise");
     const stockStatus = computeVariantStockStatus(variant.inventoryLevels);
 
+    let variantColorValueId: string | null = null;
     for (const av of variant.attributeValues) {
       if (isColorAttribute(av.attribute)) {
         colorValueIds.add(av.attributeValue.id);
+        if (variantColorValueId === null) {
+          variantColorValueId = av.attributeValue.id;
+        }
       }
     }
+    variantScopes.push({ variantId: variant.id, colorAttributeValueId: variantColorValueId });
 
     return {
       id: variant.id,
@@ -675,7 +690,7 @@ function toPublicProductDetail(row: PublicProductDetailRow, now: Date): PublicPr
     })),
     sizeGuide,
     variants,
-    media: resolveProductDetailMedia(row.media, [...colorValueIds]),
+    media: resolveProductDetailMedia(row.media, [...colorValueIds], variantScopes),
     reviewsSummary: {
       averageRating: null,
       totalCount: 0,
@@ -1143,8 +1158,8 @@ export async function searchPublicProducts(
 
   conditions.push(Prisma.sql`(
     p.search_vector @@ websearch_to_tsquery('english', ${q})
-    OR word_similarity(${q}, p.title) >= 0.3
-    OR similarity(${q}, p.title) >= 0.25
+    OR ${q} <% p.title
+    OR p.title % ${q}
     OR p.title ILIKE ${ilikePattern} ESCAPE '\\'
   )`);
 
@@ -1160,13 +1175,17 @@ export async function searchPublicProducts(
     colorFacets,
     sizeFacets,
     priceRows,
-  ] = await Promise.all([
-    prisma.$queryRaw<Array<{ total: bigint }>>`
+  ] = await prisma.$transaction(async (tx) => {
+    // Transaction-local thresholds let PostgreSQL use products_title_trgm_idx via <% / %
+    // without mutating session-wide settings on pooled connections.
+    await tx.$executeRaw`SELECT set_config('pg_trgm.word_similarity_threshold', '0.3', true), set_config('pg_trgm.similarity_threshold', '0.25', true)`;
+    return Promise.all([
+      tx.$queryRaw<Array<{ total: bigint }>>`
         SELECT COUNT(*)::bigint AS total
         FROM products p
         WHERE ${whereSql}
       `,
-    prisma.$queryRaw<Array<{ id: string; rank_score: number }>>`
+      tx.$queryRaw<Array<{ id: string; rank_score: number }>>`
         SELECT
           p.id,
           (
@@ -1183,7 +1202,7 @@ export async function searchPublicProducts(
         LIMIT ${query.limit}
         OFFSET ${offset}
       `,
-    prisma.$queryRaw<Array<{ code: string; label: string; count: bigint }>>`
+      tx.$queryRaw<Array<{ code: string; label: string; count: bigint }>>`
         SELECT c.slug AS code, c.name AS label, COUNT(DISTINCT p.id)::bigint AS count
         FROM products p
         JOIN product_categories pc ON pc.product_id = p.id
@@ -1192,7 +1211,7 @@ export async function searchPublicProducts(
         GROUP BY c.slug, c.name
         ORDER BY count DESC, c.name ASC
       `,
-    prisma.$queryRaw<Array<{ code: string; label: string; count: bigint }>>`
+      tx.$queryRaw<Array<{ code: string; label: string; count: bigint }>>`
         SELECT col.slug AS code, col.name AS label, COUNT(DISTINCT p.id)::bigint AS count
         FROM products p
         JOIN collection_products cp ON cp.product_id = p.id
@@ -1204,9 +1223,9 @@ export async function searchPublicProducts(
         GROUP BY col.slug, col.name
         ORDER BY count DESC, col.name ASC
       `,
-    prisma.$queryRaw<
-      Array<{ code: string; label: string; swatch_hex: string | null; count: bigint }>
-    >`
+      tx.$queryRaw<
+        Array<{ code: string; label: string; swatch_hex: string | null; count: bigint }>
+      >`
         SELECT av.code, av.label, av.swatch_hex, COUNT(DISTINCT p.id)::bigint AS count
         FROM products p
         JOIN product_variants pv ON pv.product_id = p.id AND pv.is_active = true
@@ -1217,7 +1236,7 @@ export async function searchPublicProducts(
         GROUP BY av.code, av.label, av.swatch_hex
         ORDER BY count DESC, av.label ASC
       `,
-    prisma.$queryRaw<Array<{ code: string; label: string; count: bigint }>>`
+      tx.$queryRaw<Array<{ code: string; label: string; count: bigint }>>`
         SELECT av.code, av.label, COUNT(DISTINCT p.id)::bigint AS count
         FROM products p
         JOIN product_variants pv ON pv.product_id = p.id AND pv.is_active = true
@@ -1228,14 +1247,15 @@ export async function searchPublicProducts(
         GROUP BY av.code, av.label
         ORDER BY count DESC, av.label ASC
       `,
-    prisma.$queryRaw<Array<{ min_paise: bigint | null; max_paise: bigint | null }>>`
+      tx.$queryRaw<Array<{ min_paise: bigint | null; max_paise: bigint | null }>>`
         SELECT
           MIN(p.base_selling_price_paise)::bigint AS min_paise,
           MAX(p.base_selling_price_paise)::bigint AS max_paise
         FROM products p
         WHERE ${whereSql}
       `,
-  ]);
+    ]);
+  });
 
   const total = toSafeInteger(countRows[0]?.total ?? 0n, "total");
   const totalPages = total === 0 ? 0 : Math.ceil(total / query.limit);
@@ -1293,17 +1313,19 @@ export async function suggestPublicCatalog(
   const q = query.q;
   const ilikePattern = `%${escapeLikePattern(q)}%`;
 
-  const [productRows, categoryRows] = await Promise.all([
-    prisma.$queryRaw<
-      Array<{
-        id: string;
-        title: string;
-        slug: string;
-        base_selling_price_paise: bigint;
-        currency: string;
-        primary_image_url: string | null;
-      }>
-    >`
+  const [productRows, categoryRows] = await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT set_config('pg_trgm.word_similarity_threshold', '0.3', true), set_config('pg_trgm.similarity_threshold', '0.25', true)`;
+    return Promise.all([
+      tx.$queryRaw<
+        Array<{
+          id: string;
+          title: string;
+          slug: string;
+          base_selling_price_paise: bigint;
+          currency: string;
+          primary_image_url: string | null;
+        }>
+      >`
       SELECT
         p.id,
         p.title,
@@ -1326,8 +1348,8 @@ export async function suggestPublicCatalog(
       WHERE p.status = 'ACTIVE'
         AND (
           p.search_vector @@ websearch_to_tsquery('english', ${q})
-          OR word_similarity(${q}, p.title) >= 0.3
-          OR similarity(${q}, p.title) >= 0.25
+          OR ${q} <% p.title
+          OR p.title % ${q}
           OR p.title ILIKE ${ilikePattern} ESCAPE '\\'
         )
       ORDER BY
@@ -1343,19 +1365,20 @@ export async function suggestPublicCatalog(
         p.id DESC
       LIMIT ${query.limit}
     `,
-    prisma.$queryRaw<Array<{ id: string; name: string; slug: string }>>`
+      tx.$queryRaw<Array<{ id: string; name: string; slug: string }>>`
       SELECT c.id, c.name, c.slug
       FROM categories c
       WHERE c.is_active = true
         AND (
-          word_similarity(${q}, c.name) >= 0.3
-          OR similarity(${q}, c.name) >= 0.25
+          ${q} <% c.name
+          OR c.name % ${q}
           OR c.name ILIKE ${ilikePattern} ESCAPE '\\'
         )
       ORDER BY word_similarity(${q}, c.name) DESC, c.sort_order ASC, c.name ASC
       LIMIT ${query.limit}
     `,
-  ]);
+    ]);
+  });
 
   return {
     products: productRows.map((p) => ({

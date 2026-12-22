@@ -912,4 +912,111 @@ describe("admin media presign (quarantine), confirm, metadata, and color-scoped 
     expect(confirmAudits).toHaveLength(1);
     expect(confirmAudits[0]!.actorStaffId).toBe(admin.id);
   });
+
+  it("rejects non-color attribute values for colorAttributeValueId and blocks detaching the last primary image of an ACTIVE product", async () => {
+    const admin = await createActiveAdmin(ctx, adminDeps, app, { email: "media11@aura.local" });
+    const cat = await ctx.prisma.category.create({
+      data: { id: generateUuidV7(), name: "Media Guard", slug: "media-guard" },
+    });
+    const product = await ctx.prisma.product.create({
+      data: {
+        id: generateUuidV7(),
+        title: "Active Media Coat",
+        slug: "active-media-coat",
+        status: "ACTIVE",
+        baseMrpPaise: 1500000n,
+        baseSellingPricePaise: 1200000n,
+        hsnCode: "62019000",
+        countryOfOrigin: "IN",
+        genericName: "Coat",
+        manufacturerDetails: "Aura Elite Atelier Pvt Ltd",
+        netQuantity: "1 N",
+        publishedAt: new Date(),
+        categories: { create: { categoryId: cat.id, isPrimary: true } },
+      },
+    });
+    const sizeAttr = await ctx.prisma.attribute.create({
+      data: {
+        id: generateUuidV7(),
+        code: "size",
+        name: "Size",
+        displayType: "SIZE_BUTTON",
+        isVariantAxis: true,
+      },
+    });
+    const sizeVal = await ctx.prisma.attributeValue.create({
+      data: { id: generateUuidV7(), attributeId: sizeAttr.id, code: "xl", label: "XL" },
+    });
+    await ctx.prisma.productVariant.create({
+      data: {
+        id: generateUuidV7(),
+        productId: product.id,
+        sku: "AMC-XL",
+        titleSuffix: "XL",
+        combinationHash: "hash-amc-xl",
+        mrpPaise: 1500000n,
+        sellingPricePaise: 1200000n,
+        weightGrams: 650,
+        isActive: true,
+      },
+    });
+    const readyImg = await ctx.prisma.mediaAsset.create({
+      data: {
+        id: generateUuidV7(),
+        storageKey: `media/${product.id}/GALLERY_PRIMARY/111122223333.jpg`,
+        cdnUrl: `http://localhost:9000/aura-elite-media/media/${product.id}/GALLERY_PRIMARY/111122223333.jpg`,
+        assetType: "IMAGE",
+        mimeType: "image/jpeg",
+        sizeBytes: 2048n,
+        validationStatus: "READY",
+      },
+    });
+    const secondImg = await ctx.prisma.mediaAsset.create({
+      data: {
+        id: generateUuidV7(),
+        storageKey: `media/${product.id}/GALLERY_SECONDARY/444455556666.jpg`,
+        cdnUrl: `http://localhost:9000/aura-elite-media/media/${product.id}/GALLERY_SECONDARY/444455556666.jpg`,
+        assetType: "IMAGE",
+        mimeType: "image/jpeg",
+        sizeBytes: 2048n,
+        validationStatus: "READY",
+      },
+    });
+    const primaryLink = await ctx.prisma.productMedia.create({
+      data: {
+        id: generateUuidV7(),
+        productId: product.id,
+        mediaAssetId: readyImg.id,
+        role: "GALLERY_PRIMARY",
+        isPrimary: true,
+        sortOrder: 0,
+      },
+    });
+
+    // Reject size value as colorAttributeValueId
+    const badColorRes = await request(app)
+      .post(`/api/v1/admin/media/products/${product.id}/attach`)
+      .set("Origin", ADMIN_ORIGIN)
+      .set("Cookie", admin.cookie)
+      .send({
+        mediaAssetId: secondImg.id,
+        role: "GALLERY_SECONDARY",
+        colorAttributeValueId: sizeVal.id,
+        isPrimary: false,
+        sortOrder: 1,
+      });
+    expect(badColorRes.status).toBe(400);
+    expect(badColorRes.body.error.code).toBe("VALIDATION_ERROR");
+
+    // Block detaching last READY GALLERY_PRIMARY IMAGE of ACTIVE product
+    const detachRes = await request(app)
+      .delete(`/api/v1/admin/media/products/${product.id}/${primaryLink.id}`)
+      .set("Origin", ADMIN_ORIGIN)
+      .set("Cookie", admin.cookie);
+    expect(detachRes.status).toBe(422);
+    expect(detachRes.body.error.code).toBe("PUBLISH_INCOMPLETE");
+
+    const stillExists = await ctx.prisma.productMedia.findUnique({ where: { id: primaryLink.id } });
+    expect(stillExists).not.toBeNull();
+  });
 });

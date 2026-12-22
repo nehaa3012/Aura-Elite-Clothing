@@ -141,12 +141,25 @@ export async function productExists(db: DbClient, productId: string): Promise<bo
   return row !== null;
 }
 
-export async function attributeValueExistsTx(
+export async function findAttributeValueForColorScopeTx(
   tx: Prisma.TransactionClient,
   id: string,
-): Promise<boolean> {
-  const row = await tx.attributeValue.findUnique({ where: { id }, select: { id: true } });
-  return row !== null;
+): Promise<{ id: string; attributeCode: string; displayType: string } | null> {
+  const row = await tx.attributeValue.findUnique({
+    where: { id },
+    select: {
+      id: true,
+      attribute: {
+        select: { code: true, displayType: true },
+      },
+    },
+  });
+  if (!row) return null;
+  return {
+    id: row.id,
+    attributeCode: row.attribute.code,
+    displayType: row.attribute.displayType,
+  };
 }
 
 export async function variantBelongsToProductTx(

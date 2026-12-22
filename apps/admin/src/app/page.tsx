@@ -23,12 +23,17 @@ import { formatDateTime } from "@/lib/money";
 interface DashboardState {
   loading: boolean;
   error: string | null;
-  activeProductsCount: number | null;
-  draftProductsCount: number | null;
+  activeProductsCount: string | null;
+  draftProductsCount: string | null;
   categoriesCount: number | null;
   collectionsCount: number | null;
+  lowStockHasMore: boolean;
   lowStockItems: InventoryLevelDto[];
   recentAudits: AuditLogsPage["items"];
+}
+
+function formatCountLabel(count: number, hasMore: boolean): string {
+  return hasMore ? `${count}+` : String(count);
 }
 
 function OverviewContent() {
@@ -40,6 +45,7 @@ function OverviewContent() {
     draftProductsCount: null,
     categoriesCount: null,
     collectionsCount: null,
+    lowStockHasMore: false,
     lowStockItems: [],
     recentAudits: [],
   });
@@ -65,11 +71,17 @@ function OverviewContent() {
         loading: false,
         error: errors.length > 0 ? (errors[0] ?? "Unable to load some dashboard metrics.") : null,
         activeProductsCount:
-          results[0].status === "fulfilled" ? results[0].value.items.length : null,
+          results[0].status === "fulfilled"
+            ? formatCountLabel(results[0].value.items.length, results[0].value.nextCursor !== null)
+            : null,
         draftProductsCount:
-          results[1].status === "fulfilled" ? results[1].value.items.length : null,
+          results[1].status === "fulfilled"
+            ? formatCountLabel(results[1].value.items.length, results[1].value.nextCursor !== null)
+            : null,
         categoriesCount: results[2].status === "fulfilled" ? results[2].value.items.length : null,
         collectionsCount: results[3].status === "fulfilled" ? results[3].value.items.length : null,
+        lowStockHasMore:
+          results[4].status === "fulfilled" ? results[4].value.nextCursor !== null : false,
         lowStockItems: results[4].status === "fulfilled" ? results[4].value.items : [],
         recentAudits: results[5].status === "fulfilled" ? results[5].value.items : [],
       });
@@ -105,7 +117,9 @@ function OverviewContent() {
     },
     {
       label: "Low-Stock Alerts",
-      value: state.loading ? null : state.lowStockItems.length,
+      value: state.loading
+        ? null
+        : formatCountLabel(state.lowStockItems.length, state.lowStockHasMore),
       sub: "SKUs at or below threshold",
       href: "/inventory",
       icon: AlertTriangle,
@@ -141,7 +155,7 @@ function OverviewContent() {
       >
         {stats.map((stat) => {
           const Icon = stat.icon;
-          const isAlert = stat.label === "Low-Stock Alerts" && (stat.value ?? 0) > 0;
+          const isAlert = stat.label === "Low-Stock Alerts" && state.lowStockItems.length > 0;
           return (
             <Link
               key={stat.label}

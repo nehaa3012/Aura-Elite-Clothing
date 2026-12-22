@@ -23,6 +23,8 @@ import type {
   InventoryLevelsPage,
   InventoryMovementsPage,
   MediaAssetDto,
+  PresignCsvImportBody,
+  PresignCsvImportResponse,
   PresignMediaBody,
   PresignMediaResponse,
   ProductMediaItem,
@@ -273,6 +275,11 @@ export const adminApi = {
     ),
 
   // CSV Import / Export
+  presignCsvImport: (body: PresignCsvImportBody) =>
+    client.request<PresignCsvImportResponse>("/admin/products/import-csv/presign", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
   createCsvImport: (body: CreateCsvImportBody) =>
     client.request<ImportJobDto>("/admin/products/import-csv", {
       method: "POST",
@@ -309,7 +316,7 @@ export const adminApi = {
     document.body.appendChild(link);
     link.click();
     link.remove();
-    URL.revokeObjectURL(objectUrl);
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
   },
 
   // Staff (read-only)

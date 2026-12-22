@@ -60,6 +60,8 @@ describe("OpenAPI 3.1 document", () => {
       ["/admin/inventory", "get"],
       ["/admin/inventory/adjustments", "post"],
       ["/admin/inventory/{levelId}/movements", "get"],
+      ["/admin/attributes/{id}", "patch"],
+      ["/admin/products/import-csv/presign", "post"],
       ["/admin/products/import-csv", "post"],
       ["/admin/products/import-csv/{id}", "get"],
       ["/admin/products/export-csv", "get"],

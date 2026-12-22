@@ -3,9 +3,10 @@ import type { Response } from "express";
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadApiEnv } from "@aura/config";
-import { importJobDtoSchema } from "@aura/contracts";
+import { importJobDtoSchema, presignCsvImportResponseSchema } from "@aura/contracts";
 import { createLogger } from "@aura/logger";
 import type { CatalogImportJobData, CatalogImportQueue } from "@aura/queue";
+import type { StorageProvider } from "@aura/storage";
 import { generateUuidV7 } from "@aura/utils";
 import { createApp } from "../src/app.js";
 import { createStaffAuth } from "../src/modules/auth/staff-auth.js";
@@ -30,8 +31,16 @@ describe("admin catalog CSV import/export API", () => {
     logger: typeof silentLogger;
     staffAuth: ReturnType<typeof createStaffAuth>;
     catalogImportQueue: CatalogImportQueue;
+    storage: StorageProvider;
   };
   let enqueuedJobs: Array<{ name: string; data: CatalogImportJobData; jobId?: string }>;
+  let presignCalls: Array<{
+    bucket: string;
+    key: string;
+    contentType: string;
+    contentLength: number;
+    expiresInSeconds: number;
+  }>;
 
   beforeAll(async () => {
     ctx = await createTestContext();
@@ -56,12 +65,35 @@ describe("admin catalog CSV import/export API", () => {
     });
 
     enqueuedJobs = [];
+    presignCalls = [];
     const fakeQueue: CatalogImportQueue = {
       async add(name, data, opts) {
         enqueuedJobs.push({ name, data, jobId: opts?.jobId });
         return { id: opts?.jobId };
       },
       async close() {},
+    };
+    const fakeStorage: StorageProvider = {
+      async createPresignedPut(input) {
+        presignCalls.push(input);
+        return {
+          url: `http://localhost:9000/${input.bucket}/${input.key}?sig=test`,
+          method: "PUT",
+          headers: {
+            "Content-Type": input.contentType,
+            "Content-Length": String(input.contentLength),
+          },
+          expiresAt: new Date(Date.now() + input.expiresInSeconds * 1000).toISOString(),
+        };
+      },
+      async getObjectBytesWithLimit() {
+        throw new Error("not used");
+      },
+      async putImmutableObject() {},
+      async deleteObject() {},
+      getPublicUrl(key) {
+        return `http://localhost:9000/aura-elite-media/${key}`;
+      },
     };
 
     const staffAuth = createStaffAuth({
@@ -77,6 +109,7 @@ describe("admin catalog CSV import/export API", () => {
       logger: silentLogger,
       staffAuth,
       catalogImportQueue: fakeQueue,
+      storage: fakeStorage,
     };
 
     app = createApp({
@@ -98,6 +131,7 @@ describe("admin catalog CSV import/export API", () => {
   beforeEach(async () => {
     await ctx.reset();
     enqueuedJobs = [];
+    presignCalls = [];
   });
 
   it("requires recent MFA step-up and uploads/pending/ storageKey prefix on POST /admin/products/import-csv", async () => {
@@ -423,5 +457,33 @@ describe("admin catalog CSV import/export API", () => {
 
     expect(findManyCalls).toBe(2);
     expect(fakeRes.destroyed).toBe(true);
+  });
+
+  it("presigns private CSV import uploads with recent MFA and writes audit log", async () => {
+    const admin = await createActiveAdmin(ctx, adminDeps, app, {
+      email: "csv-presign@auraelite.test",
+    });
+
+    const res = await request(app)
+      .post("/api/v1/admin/products/import-csv/presign")
+      .set("Origin", ADMIN_ORIGIN)
+      .set("Cookie", admin.cookie)
+      .send({
+        originalFilename: "catalog.csv",
+        contentType: "text/csv",
+        sizeBytes: 1024,
+      });
+
+    expect(res.status).toBe(201);
+    const parsed = presignCsvImportResponseSchema.parse(res.body);
+    expect(parsed.storageKey).toMatch(/^uploads\/pending\/imports\/.+\.csv$/);
+    expect(parsed.headers["Content-Type"]).toBe("text/csv");
+    expect(presignCalls).toHaveLength(1);
+    expect(presignCalls[0]?.bucket).toBe("aura-elite-private");
+
+    const auditRow = await ctx.prisma.auditLog.findFirst({
+      where: { action: "catalog_import.presigned", actorStaffId: admin.id },
+    });
+    expect(auditRow).not.toBeNull();
   });
 });

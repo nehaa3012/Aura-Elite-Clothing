@@ -100,6 +100,14 @@ export function MediaTab({ product, attributes, onRefresh }: MediaTabProps) {
   const [uploadStep, setUploadStep] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [pendingAttach, setPendingAttach] = useState<{
+    mediaAssetId: string;
+    role: ProductMediaRole;
+    colorAttributeValueId: string | null;
+    posterAssetId: string | null;
+    sortOrder: number;
+    validationStatus: string;
+  } | null>(null);
 
   // Rail Hook Calibration modal state
   const [calibrating, setCalibrating] = useState<ProductMediaItem | null>(null);
@@ -149,7 +157,7 @@ export function MediaTab({ product, attributes, onRefresh }: MediaTabProps) {
     [product.media],
   );
 
-  // Poll any attached media still in PENDING or PROCESSING every 2s
+  // Poll any attached media still in PENDING or PROCESSING sequentially with cancellation safety
   const pendingAssetIds = useMemo(
     () =>
       product.media
@@ -161,25 +169,58 @@ export function MediaTab({ product, attributes, onRefresh }: MediaTabProps) {
         .map((m) => m.mediaAssetId),
     [product.media],
   );
+  const pendingAssetKey = pendingAssetIds.join(",");
 
   useEffect(() => {
-    if (pendingAssetIds.length === 0) return;
-    const timer = window.setInterval(() => {
-      Promise.allSettled(pendingAssetIds.map((id) => adminApi.getMediaAsset(id)))
-        .then((results) => {
-          const settled = results.some(
-            (r) =>
-              r.status === "fulfilled" &&
-              (r.value.validationStatus === "READY" || r.value.validationStatus === "REJECTED"),
-          );
-          if (settled) {
-            void onRefresh();
-          }
-        })
-        .catch(() => {});
+    if (!pendingAssetKey) return;
+    const ids = pendingAssetKey.split(",");
+    let cancelled = false;
+    let consecutiveFailures = 0;
+    let timerId: number | undefined;
+
+    const poll = async () => {
+      if (cancelled) return;
+      const results = await Promise.allSettled(ids.map((id) => adminApi.getMediaAsset(id)));
+      if (cancelled) return;
+
+      const settled = results.some(
+        (r) =>
+          r.status === "fulfilled" &&
+          (r.value.validationStatus === "READY" || r.value.validationStatus === "REJECTED"),
+      );
+      const anyFulfilled = results.some((r) => r.status === "fulfilled");
+
+      if (anyFulfilled) {
+        consecutiveFailures = 0;
+      } else {
+        consecutiveFailures += 1;
+        if (consecutiveFailures >= 3) {
+          setError("Unable to poll media validation status. Refresh the page to retry.");
+          return;
+        }
+      }
+
+      if (settled) {
+        await onRefresh();
+        return;
+      }
+
+      if (!cancelled) {
+        timerId = window.setTimeout(() => {
+          void poll();
+        }, 2000);
+      }
+    };
+
+    timerId = window.setTimeout(() => {
+      void poll();
     }, 2000);
-    return () => window.clearInterval(timer);
-  }, [pendingAssetIds, onRefresh]);
+
+    return () => {
+      cancelled = true;
+      if (timerId !== undefined) window.clearTimeout(timerId);
+    };
+  }, [pendingAssetKey, onRefresh]);
 
   function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
     setError(null);
@@ -213,6 +254,10 @@ export function MediaTab({ product, attributes, onRefresh }: MediaTabProps) {
       );
       return;
     }
+    if (selectedFile.size === 0) {
+      setError("Selected file is empty (0 bytes).");
+      return;
+    }
     if (selectedFile.size > uploadLimit.maxBytes) {
       setError(
         `File exceeds max allowed size (${formatBytes(uploadLimit.maxBytes)}) for ${assetType}.`,
@@ -221,6 +266,14 @@ export function MediaTab({ product, attributes, onRefresh }: MediaTabProps) {
     }
 
     setUploading(true);
+    let confirmedAsset: {
+      mediaAssetId: string;
+      role: ProductMediaRole;
+      colorAttributeValueId: string | null;
+      posterAssetId: string | null;
+      sortOrder: number;
+      validationStatus: string;
+    } | null = null;
     try {
       setUploadStep("Requesting private upload URL…");
       const presigned = await adminApi.presignMedia({
@@ -247,23 +300,67 @@ export function MediaTab({ product, attributes, onRefresh }: MediaTabProps) {
 
       setUploadStep("Confirming upload & queuing validation…");
       const confirmed = await adminApi.confirmMedia(presigned.mediaAssetId);
-
-      setUploadStep("Attaching asset to product…");
-      await adminApi.attachProductMedia(product.id, {
+      confirmedAsset = {
         mediaAssetId: presigned.mediaAssetId,
         role,
         colorAttributeValueId: colorValueId || null,
         posterAssetId: needsPoster && posterAssetId ? posterAssetId : null,
-        isPrimary: false,
         sortOrder: product.media.length,
+        validationStatus: confirmed.validationStatus,
+      };
+      setPendingAttach(confirmedAsset);
+
+      setUploadStep("Attaching asset to product…");
+      await adminApi.attachProductMedia(product.id, {
+        mediaAssetId: confirmedAsset.mediaAssetId,
+        role: confirmedAsset.role,
+        colorAttributeValueId: confirmedAsset.colorAttributeValueId,
+        posterAssetId: confirmedAsset.posterAssetId,
+        isPrimary: false,
+        sortOrder: confirmedAsset.sortOrder,
       });
 
+      setPendingAttach(null);
       setSelectedFile(null);
       setAltText("");
       if (fileInputRef.current) fileInputRef.current.value = "";
       setNotice(
         `Uploaded and attached (${confirmed.validationStatus}). Once READY, click Primary to promote it.`,
       );
+      await onRefresh();
+    } catch (err) {
+      setError(
+        confirmedAsset
+          ? `Upload confirmed (${confirmedAsset.mediaAssetId.slice(0, 8)}), but attaching failed: ${getErrorMessage(err)} Use Retry Attach below.`
+          : getErrorMessage(err),
+      );
+    } finally {
+      setUploading(false);
+      setUploadStep(null);
+    }
+  }
+
+  async function handleRetryAttach() {
+    if (!pendingAttach) return;
+    setError(null);
+    setUploading(true);
+    setUploadStep("Retrying product attachment…");
+    try {
+      await adminApi.attachProductMedia(product.id, {
+        mediaAssetId: pendingAttach.mediaAssetId,
+        role: pendingAttach.role,
+        colorAttributeValueId: pendingAttach.colorAttributeValueId,
+        posterAssetId: pendingAttach.posterAssetId,
+        isPrimary: false,
+        sortOrder: pendingAttach.sortOrder,
+      });
+      setSelectedFile(null);
+      setAltText("");
+      if (fileInputRef.current) fileInputRef.current.value = "";
+      setNotice(
+        `Attached (${pendingAttach.validationStatus}). Once READY, click Primary to promote it.`,
+      );
+      setPendingAttach(null);
       await onRefresh();
     } catch (err) {
       setError(getErrorMessage(err));
@@ -497,6 +594,7 @@ export function MediaTab({ product, attributes, onRefresh }: MediaTabProps) {
               <input
                 ref={fileInputRef}
                 type="file"
+                aria-label="Choose media file to upload"
                 accept={uploadLimit.allowedMimeTypes.join(",")}
                 onChange={handleFileChange}
                 className="block text-xs text-obsidian file:mr-3 file:cursor-pointer file:border file:border-obsidian file:bg-pure-white file:px-3 file:py-1.5 file:text-xs file:font-medium file:tracking-[0.08em] file:uppercase hover:file:bg-obsidian hover:file:text-pure-white"
@@ -509,14 +607,27 @@ export function MediaTab({ product, attributes, onRefresh }: MediaTabProps) {
                   : ""}
               </p>
             </div>
-            <Button
-              type="submit"
-              size="sm"
-              disabled={uploading || !selectedFile || (needsPoster && !posterAssetId)}
-            >
-              <Upload className="h-3.5 w-3.5" />
-              {uploading ? (uploadStep ?? "Uploading…") : "Upload & Attach"}
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              {pendingAttach ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={uploading}
+                  onClick={() => void handleRetryAttach()}
+                >
+                  Retry Attach
+                </Button>
+              ) : null}
+              <Button
+                type="submit"
+                size="sm"
+                disabled={uploading || !selectedFile || (needsPoster && !posterAssetId)}
+              >
+                <Upload className="h-3.5 w-3.5" />
+                {uploading ? (uploadStep ?? "Uploading…") : "Upload & Attach"}
+              </Button>
+            </div>
           </div>
         </form>
       </section>

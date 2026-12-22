@@ -1,7 +1,8 @@
 import type { Prisma } from "@aura/db";
 import { generateUuidV7 } from "@aura/utils";
 
-const SENSITIVE_KEY_PATTERN = /password|secret|token|code/i;
+const SENSITIVE_KEY_PATTERN =
+  /password|secret|token|backupCodes?|otpCode|mfaCode|verificationCode/i;
 
 export interface AuditEntry {
   actorStaffId: string | null;

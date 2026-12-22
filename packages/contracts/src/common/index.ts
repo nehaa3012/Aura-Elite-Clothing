@@ -68,7 +68,7 @@ export const healthReadyResponseSchema = z.strictObject({
 export type HealthReadyResponse = z.infer<typeof healthReadyResponseSchema>;
 
 export const paginationQuerySchema = z.strictObject({
-  page: z.coerce.number().int().min(1).default(1),
+  page: z.coerce.number().int().min(1).max(1000).default(1),
   limit: z.coerce.number().int().min(1).max(50).default(24),
 });
 

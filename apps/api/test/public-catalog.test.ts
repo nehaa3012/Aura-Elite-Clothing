@@ -702,4 +702,48 @@ describe("canonical public catalog & search API", () => {
     expect(blocked.body.error.code).toBe("RATE_LIMITED");
     expect(Number(blocked.headers["retry-after"])).toBeGreaterThan(0);
   });
+
+  it("includes variant-scoped READY media in GET /api/v1/products/:slug", async () => {
+    const seeded = await seedRichCatalog();
+    const blazer = await ctx.prisma.product.findUniqueOrThrow({
+      where: { slug: "unlined-linen-blazer" },
+      include: { variants: true },
+    });
+    const targetVariant = blazer.variants[0]!;
+    const variantImg = await ctx.prisma.mediaAsset.create({
+      data: {
+        id: generateUuidV7(),
+        storageKey: `media/${blazer.id}/GALLERY_SECONDARY/varonly12345.jpg`,
+        cdnUrl: `http://localhost:9000/aura-elite-media/media/${blazer.id}/GALLERY_SECONDARY/varonly12345.jpg`,
+        assetType: "IMAGE",
+        mimeType: "image/jpeg",
+        sizeBytes: 3000n,
+        validationStatus: "READY",
+      },
+    });
+    await ctx.prisma.productMedia.create({
+      data: {
+        id: generateUuidV7(),
+        productId: blazer.id,
+        variantId: targetVariant.id,
+        mediaAssetId: variantImg.id,
+        role: "GALLERY_SECONDARY",
+        isPrimary: false,
+        sortOrder: 5,
+      },
+    });
+
+    expect(seeded).toBeTruthy();
+    const detailRes = await request(app)
+      .get("/api/v1/products/unlined-linen-blazer")
+      .set("X-Forwarded-For", "10.0.0.99");
+    expect(detailRes.status).toBe(200);
+    assertNoForbiddenKeys(detailRes.body);
+    const detail = publicProductDetailSchema.parse(detailRes.body);
+    expect(
+      detail.media.some(
+        (m) => m.variantId === targetVariant.id && m.mediaAssetId === variantImg.id,
+      ),
+    ).toBe(true);
+  });
 });

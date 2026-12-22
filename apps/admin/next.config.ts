@@ -7,6 +7,11 @@ function buildImageRemotePatterns(): RemotePattern[] {
   const patterns: RemotePattern[] = [];
 
   const publicBase = process.env["S3_PUBLIC_BASE_URL"];
+  if (!publicBase && process.env["NODE_ENV"] === "production") {
+    console.warn(
+      "[admin next.config] S3_PUBLIC_BASE_URL is not set at build time; remote media image patterns will be omitted.",
+    );
+  }
   if (publicBase) {
     try {
       const parsed = new URL(publicBase);
